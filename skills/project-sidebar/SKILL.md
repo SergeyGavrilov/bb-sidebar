@@ -25,6 +25,13 @@ another in the same pinned or unpinned group. Reset project order in Recent
 settings restores activity sorting and preserves pins. Project pins and
 ordering stay local and are independent of bb thread pins.
 
+Enable Group by worktree in Recent settings to group two or more siblings
+sharing a git worktree inside each project. This is off by default. Recent
+stays flat. Children in the parent worktree stay under their parent. Click
+a branch header to collapse the group. Counts and activity remain visible.
+The plugin remembers collapsed groups and temporarily reveals a selected
+thread's group. This setting is independent of the bundled Thread list.
+
 Focus beside Recent shows working, unread, pinned and input-blocked threads
 across projects and the current project's tree. Auto-collapse projects in
 Recent settings keeps only one project expanded. Both default to off.

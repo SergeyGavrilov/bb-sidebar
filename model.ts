@@ -19,14 +19,59 @@ export function elapsed(time: number, now: number) {
   return Math.floor(minutes / 1440) + "d";
 }
 
+export interface Worktree {
+  key: string;
+  label: string;
+  branches: boolean[];
+  // Slice of the project tree covered by this header, including descendants.
+  start: number;
+  end: number;
+}
+
 export interface TreeRow {
   thread: Thread;
   depth: number;
+  header?: Worktree;
   branches: boolean[];
 }
 
+function worktreeId(t: Thread) {
+  const env = t.environment;
+  return env?.isWorktree ? env.id : null;
+}
+
+type Cluster = { key: string; label: string; members: Thread[] };
+
+// Cluster siblings only. A child in its parent's worktree needs no second header.
+function clusterSiblings(siblings: Thread[], parent?: Thread): (Thread | Cluster)[] {
+  if (siblings.length < 2) return siblings;
+  const own = parent && worktreeId(parent);
+  const groups = new Map<string, Cluster>();
+  const result: (Thread | Cluster)[] = [];
+  for (const t of siblings) {
+    const id = worktreeId(t);
+    if (!id || id === own) {
+      result.push(t);
+      continue;
+    }
+    let group = groups.get(id);
+    if (!group) {
+      const env = t.environment!;
+      group = {
+        key: JSON.stringify([t.projectId, parent?.id, id]),
+        label: env.branchName || env.name || env.path?.split(/[\\/]/).filter(Boolean).pop() || id,
+        members: [],
+      };
+      groups.set(id, group);
+      result.push(group);
+    }
+    group.members.push(t);
+  }
+  return result.map((node) => ("members" in node && node.members.length === 1 ? node.members[0] : node));
+}
+
 // Walk iteratively so long chains and missing or cyclic parents cannot break the sidebar.
-function flatten(threads: Thread[]): TreeRow[] {
+function flatten(threads: Thread[], groupByWorktree: boolean): TreeRow[] {
   const ids = new Set(threads.map((t) => t.id));
   const children = new Map<string, Thread[]>();
   const roots: Thread[] = [];
@@ -41,23 +86,72 @@ function flatten(threads: Thread[]): TreeRow[] {
   }
   const seen = new Set<string>();
   const rows: TreeRow[] = [];
-  for (const root of [...roots, ...threads]) {
-    if (seen.has(root.id)) continue;
-    const stack: TreeRow[] = [{ thread: root, depth: 0, branches: [] }];
-    while (stack.length) {
-      const row = stack.pop()!;
-      if (seen.has(row.thread.id)) continue;
-      seen.add(row.thread.id);
-      rows.push(row);
-      const descendants = children.get(row.thread.id) ?? [];
-      for (let i = descendants.length - 1; i >= 0; i--) {
-        // Each level records whether the branch continues to another sibling.
-        const branches = [...row.branches.slice(0, 3), i < descendants.length - 1];
-        stack.push({ thread: descendants[i], depth: row.depth + 1, branches });
-      }
+  type Visit = { node: Thread | Cluster; depth: number; branches: boolean[] };
+  const stack: (Visit | { finish: Worktree })[] = [];
+  function enqueue(siblings: Thread[], parent?: Visit) {
+    const owner = parent?.node;
+    const nodes =
+      groupByWorktree && (!owner || !("members" in owner)) ? clusterSiblings(siblings, owner) : siblings;
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const branches = parent ? [...parent.branches.slice(0, 3), i < nodes.length - 1] : [];
+      stack.push({ node: nodes[i], depth: parent ? parent.depth + 1 : 0, branches });
     }
   }
+  function walk(roots: Thread[]) {
+    enqueue(roots);
+    while (stack.length) {
+      const visit = stack.pop()!;
+      if ("finish" in visit) {
+        const header = visit.finish;
+        header.end = rows.length;
+        if (header.end > header.start) rows[header.start].header = header;
+        continue;
+      }
+      const { node, depth, branches } = visit;
+      if ("members" in node) {
+        stack.push({
+          finish: { key: node.key, label: node.label, branches, start: rows.length, end: 0 },
+        });
+        enqueue(node.members, visit);
+        continue;
+      }
+      if (seen.has(node.id)) continue;
+      seen.add(node.id);
+      rows.push({ thread: node, depth, branches });
+      const descendants = children.get(node.id);
+      if (descendants) enqueue(descendants, visit);
+    }
+  }
+  walk(roots);
+  // Components without roots (cycles) are visited last.
+  for (const thread of threads) if (!seen.has(thread.id)) walk([thread]);
   return rows;
+}
+
+// A collapsed worktree uses one slot. An expanded header shares the first
+// thread's slot, so a page never ends with an orphaned header.
+export function visibleRows(
+  rows: TreeRow[],
+  collapsed: Set<string>,
+  reveal: string | null,
+  manual: Set<string>,
+): (TreeRow & { closed?: boolean })[] {
+  if (!collapsed.size) return rows;
+  const active = reveal ? rows.findIndex((row) => row.thread.id === reveal) : -1;
+  const result: (TreeRow & { closed?: boolean })[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const group = row.header;
+    if (
+      group &&
+      collapsed.has(group.key) &&
+      (manual.has(group.key) || active < i || active >= group.end)
+    ) {
+      result.push({ ...row, closed: true });
+      i = group.end - 1;
+    } else result.push(row);
+  }
+  return result;
 }
 
 export function buildList(
@@ -66,6 +160,7 @@ export function buildList(
   rowStatuses?: ReadonlyMap<string, PluginSidebarThreadRowStatus>,
   drafts?: ReadonlySet<string>,
   frozen?: readonly string[],
+  groupByWorktree = false,
 ) {
   const rank = new Map(frozen?.map((id, i) => [id, i]));
   const sorted = threads
@@ -86,7 +181,7 @@ export function buildList(
     id,
     name: projectById.get(id)?.name ?? id,
     href: projectById.get(id)?.href,
-    rows: flatten(group),
+    rows: flatten(group, groupByWorktree),
   }));
   const statuses = new Map(
     sorted.map((thread) => [
@@ -120,6 +215,8 @@ export interface Preferences {
   focus: boolean;
   autoCollapse: boolean;
   pulse: boolean;
+  groupByWorktree: boolean;
+  collapsedWorktrees: string[];
   limit: number;
   collapsed: string[];
   projectOrder: string[];
@@ -134,6 +231,8 @@ export function preferences(raw: string | null): Preferences {
     focus: false,
     autoCollapse: false,
     pulse: true,
+    groupByWorktree: false,
+    collapsedWorktrees: [],
     limit: 6,
     collapsed: [],
     projectOrder: [],
@@ -151,6 +250,8 @@ export function preferences(raw: string | null): Preferences {
       focus: value?.focus === true,
       autoCollapse: value?.autoCollapse === true,
       pulse: value?.pulse !== false,
+      groupByWorktree: value?.groupByWorktree === true,
+      collapsedWorktrees: ids(value?.collapsedWorktrees),
       limit: limits.includes(value?.limit) ? value.limit : defaults.limit,
       collapsed: ids(value?.collapsed),
       projectOrder: ids(value?.projectOrder),

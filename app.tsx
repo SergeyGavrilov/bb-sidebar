@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   definePluginApp,
   experimental_usePluginId,
@@ -11,11 +11,19 @@ import { Icon, colorNames, iconNames } from "./icons";
 import { Activity, Focus, Pin } from "lucide-react";
 import { ActivityPanel } from "./activity";
 import { useSidebarScroll, useProjectDrag, ProjectRows } from "./navigation";
-import { Row } from "./row";
+import { Row, WorktreeHeader } from "./row";
 import { ProjectStatus, PulseEnabled, WorkingDot } from "./status";
 import { useChoices } from "./appearance";
 import { ProjectMenu } from "./project-menu";
-import { buildList, orderProjects, limits, preferences, type Filter, type Preferences } from "./model";
+import {
+  visibleRows,
+  buildList,
+  orderProjects,
+  limits,
+  preferences,
+  type Filter,
+  type Preferences,
+} from "./model";
 
 const chips = [
   [
@@ -84,9 +92,10 @@ function Sidebar({
     window.addEventListener("blur", release);
     return () => window.removeEventListener("blur", release);
   }, []);
+  const { prefs, change } = usePreferences();
   const list = useMemo(
-    () => buildList(threads, projects, rowStatuses, drafts, frozen),
-    [threads, projects, rowStatuses, drafts, frozen],
+    () => buildList(threads, projects, rowStatuses, drafts, frozen, prefs.groupByWorktree),
+    [threads, projects, rowStatuses, drafts, frozen, prefs.groupByWorktree],
   );
   const projectIds = useMemo(
     () => Array.from(new Set([...list.projectById.keys(), ...list.groups.map((group) => group.id)])),
@@ -100,7 +109,6 @@ function Sidebar({
       color: colors.choices.get(id)?.value ?? colorNames[0],
     };
   }
-  const { prefs, change } = usePreferences();
   const [filter, setFilter] = useState<Filter | null>(null);
   const [activityAnchor, setActivityAnchor] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -137,7 +145,7 @@ function Sidebar({
   );
   useSidebarScroll(
     scrollElement,
-    view + ":" + (filter ?? "all"),
+    view + ":" + (filter ?? "all") + (prefs.groupByWorktree ? ":worktrees" : ""),
     status === "ready" || list.sorted.length > 0,
   );
   const recent = !prefs.recentOpen
@@ -153,6 +161,25 @@ function Sidebar({
   const recentIds = new Set(recent.map((t) => t.id));
   const common = { now, onNavigate, onError: setError, compact: isCompactViewport };
   const collapsed = new Set(prefs.collapsed);
+  const collapsedWorktrees = new Set(prefs.groupByWorktree ? prefs.collapsedWorktrees : []);
+  const [manuallyClosed, setManuallyClosed] = useState<{ threadId: string | null; keys: Set<string> }>({
+    threadId: activeThreadId,
+    keys: new Set(),
+  });
+  if (manuallyClosed.threadId !== activeThreadId)
+    setManuallyClosed({ threadId: activeThreadId, keys: new Set() });
+  function toggleWorktree(key: string, closed: boolean) {
+    const keys = new Set(manuallyClosed.keys);
+    if (closed) {
+      keys.delete(key);
+      collapsedWorktrees.delete(key);
+    } else {
+      keys.add(key);
+      collapsedWorktrees.add(key);
+    }
+    setManuallyClosed({ threadId: activeThreadId, keys });
+    change({ collapsedWorktrees: [...collapsedWorktrees] });
+  }
   function toggleProject(id: string) {
     if (prefs.focus) {
       setFocusCollapsed(!focusCollapsed);
@@ -298,6 +325,14 @@ function Sidebar({
               />
             </label>
             <label className="mt-2 flex items-center justify-between gap-2">
+              Group by worktree
+              <input
+                type="checkbox"
+                checked={prefs.groupByWorktree}
+                onChange={(event) => change({ groupByWorktree: event.target.checked })}
+              />
+            </label>
+            <label className="mt-2 flex items-center justify-between gap-2">
               Pulse activity
               <input
                 type="checkbox"
@@ -314,7 +349,13 @@ function Sidebar({
               <div className="mt-2 flex justify-between">
                 <button
                   className="hover:underline"
-                  onClick={() => change({ collapsed: [], autoCollapse: false })}
+                  onClick={() =>
+                    change({
+                      collapsed: [],
+                      autoCollapse: false,
+                      ...(prefs.groupByWorktree && { collapsedWorktrees: [] }),
+                    })
+                  }
                 >
                   Expand all
                 </button>
@@ -356,12 +397,15 @@ function Sidebar({
           : prefs.autoCollapse
             ? id === expandedProject
             : !collapsed.has(id);
+        const visible = open
+          ? visibleRows(rows, collapsedWorktrees, activeThreadId, manuallyClosed.keys)
+          : [];
         const currentIndex =
           id === currentProject && !recentIds.has(activeThreadId ?? "")
-            ? rows.findIndex((row) => row.thread.id === activeThreadId)
+            ? visible.findIndex((row) => !row.closed && row.thread.id === activeThreadId)
             : -1;
         const limit = Math.max(projectLimits.get(id) ?? 6, currentIndex + 1);
-        const remaining = rows.length - limit;
+        const remaining = visible.length - limit;
         const pinned = prefs.pinnedProjects.includes(id);
         const pinTitle = (pinned ? "Unpin project " : "Pin project ") + name;
         return (
@@ -409,20 +453,30 @@ function Sidebar({
             </div>
             <ProjectRows open={open} view={view}>
               {open &&
-                rows
-                  .slice(0, limit)
-                  .map(({ thread, branches }) => (
-                    <Row
-                      key={thread.id}
-                      {...common}
-                      thread={thread}
-                      branches={branches}
-                      appearance={appearance(id)}
-                      status={list.statuses.get(thread.id)!}
-                      current={activeThreadId === thread.id && !recentIds.has(thread.id)}
-                      shortcutTarget={!recentIds.has(thread.id)}
-                    />
-                  ))}
+                visible.slice(0, limit).map(({ thread, branches, header, closed = false }) => (
+                  <Fragment key={thread.id}>
+                    {header && (
+                      <WorktreeHeader
+                        group={header}
+                        closed={closed}
+                        statuses={list.statuses}
+                        rows={rows}
+                        toggle={() => toggleWorktree(header.key, closed)}
+                      />
+                    )}
+                    {!closed && (
+                      <Row
+                        {...common}
+                        thread={thread}
+                        branches={branches}
+                        appearance={appearance(id)}
+                        status={list.statuses.get(thread.id)!}
+                        current={activeThreadId === thread.id && !recentIds.has(thread.id)}
+                        shortcutTarget={!recentIds.has(thread.id)}
+                      />
+                    )}
+                  </Fragment>
+                ))}
               {(remaining > 0 || limit > Math.max(6, currentIndex + 1)) && (
                 <button
                   className={moreClass}

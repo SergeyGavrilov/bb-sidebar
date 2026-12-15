@@ -251,6 +251,8 @@ it("handles clock skew, elapsed time boundaries and malformed preferences", () =
     pulse: true,
     limit: 6,
     collapsed: ["a"],
+    groupByWorktree: false,
+    collapsedWorktrees: [],
     pinnedProjects: [],
     projectOrder: [],
   });
@@ -707,4 +709,135 @@ it("ignores finished operations, respects turn boundaries and handles long runs"
     currentOperation([{ ...read, type: "turn/started", data: { providerThreadId: "p" } }, read]),
   ).toBe("Working");
   expect([-200, 12000, 3600000, 7380000].map(duration)).toEqual(["0s", "12s", "1h 0m", "2h 3m"]);
+});
+
+function worktree(id: string, branchName = id): NonNullable<Thread["environment"]> {
+  return {
+    id,
+    branchName,
+    isWorktree: true,
+    name: null,
+    path: null,
+    providerId: null,
+    workspaceDisplayKind: null,
+  };
+}
+
+it("opts into worktree groups in project trees only, preserving order and child threads", () => {
+  const environment = worktree("a", "feat/sidebar");
+  const rows = [
+    thread("First", { environment }),
+    thread("Plain"),
+    thread("Second", { environment }),
+    thread("Child 1", { environment, parentThreadId: "First" }),
+    thread("Child 2", { environment, parentThreadId: "First" }),
+  ];
+  const { slot, recent } = mount(rows);
+  const project = within(slot.getByRole("region", { name: "Alpha" }));
+  const titles = () =>
+    project
+      .getAllByRole("link")
+      .map((a) => a.dataset.sidebarThreadId)
+      .filter(Boolean);
+  const original = titles();
+  expect(project.queryByLabelText("Worktree feat/sidebar")).toBeNull();
+  fireEvent.click(slot.getByTitle("Sidebar settings"));
+  const toggle = slot.getByLabelText("Group by worktree");
+  fireEvent.click(toggle);
+  expect(project.getByLabelText("Worktree feat/sidebar").textContent).toContain("4");
+  expect(titles()).toEqual(["First", "Child 1", "Child 2", "Second", "Plain"]);
+  expect(recent.queryByLabelText("Worktree feat/sidebar")).toBeNull();
+  expect(recent.getAllByRole("link").map((a) => a.dataset.sidebarThreadId)).toEqual(
+    rows.map((t) => t.id),
+  );
+  fireEvent.click(toggle);
+  expect(titles()).toEqual(original);
+});
+
+it("only groups siblings in the same known worktree, independently of branch names", () => {
+  const a = worktree("a", "main"),
+    b = worktree("b", "main"),
+    checkout = { ...a, isWorktree: false };
+  const rows = [
+    thread("a1", { environment: a }),
+    thread("b1", { environment: b }),
+    thread("plain1", { environment: checkout }),
+    thread("plain2", { environment: checkout }),
+    thread("a2", { environment: a }),
+    thread("b2", { environment: b }),
+    thread("solo", { environment: worktree("c") }),
+    thread("archived", { environment: worktree("c"), isArchived: true }),
+    thread("other", { environment: a, projectId: "beta" }),
+  ];
+  const data = buildList(rows, projects, undefined, undefined, undefined, true);
+  const grouped = data.groups[0].rows;
+  expect(grouped.map((row) => row.thread.id)).toEqual([
+    "a1",
+    "a2",
+    "b1",
+    "b2",
+    "plain1",
+    "plain2",
+    "solo",
+  ]);
+  const headers = grouped.flatMap((row) => (row.header ? [row.header] : []));
+  expect(headers.map((h) => [h.start, h.end])).toEqual([
+    [0, 2],
+    [2, 4],
+  ]);
+  expect(headers[0].key).not.toBe(headers[1].key);
+  expect(data.groups[1].rows[0].header).toBeUndefined();
+});
+
+it("persists worktree collapse across mounts with live status and counts it as one page slot", () => {
+  const environment = worktree("wt");
+  const rows = Array.from({ length: 8 }, (_, i) =>
+    thread("T" + i, { environment, hasPendingInteraction: i === 7 }),
+  );
+  rows.push(thread("Plain"));
+  localStorage.setItem(
+    "sidebar:preferences:v1",
+    JSON.stringify({ recentOpen: false, groupByWorktree: true }),
+  );
+  const { slot } = mount(rows);
+  expect(slot.getByText("Show 3 more")).toBeTruthy();
+  const header = slot.getByLabelText("Worktree wt");
+  fireEvent.click(header);
+  expect(within(header).getByLabelText("Waiting for input (1)")).toBeTruthy();
+  expect(slot.queryByText("T0")).toBeNull();
+  expect(slot.getByText("Plain")).toBeTruthy();
+  unmounts.pop()!();
+  const restored = mount(rows).slot;
+  const saved = restored.getByLabelText("Worktree wt");
+  expect(saved.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(saved);
+  fireEvent.click(restored.getByText("Show 3 more"));
+  expect(restored.getByText("T7")).toBeTruthy();
+});
+
+it("reveals the selected thread through nested groups without forgetting saved collapse", () => {
+  const outer = worktree("outer"),
+    inner = worktree("inner");
+  const rows = [
+    thread("A", { environment: outer }),
+    thread("B", { environment: outer }),
+    thread("Child", { environment: inner, parentThreadId: "A" }),
+    thread("Running", { environment: inner, parentThreadId: "A" }),
+  ];
+  const grouped = buildList(rows, projects, undefined, undefined, undefined, true).groups[0].rows;
+  const collapsedWorktrees = grouped.flatMap((row) => (row.header ? [row.header.key] : []));
+  expect(collapsedWorktrees.length).toBe(2);
+  const key = "sidebar:preferences:v1";
+  localStorage.setItem(
+    key,
+    JSON.stringify({ groupByWorktree: true, collapsedWorktrees, recentOpen: false }),
+  );
+  const { slot } = mount(rows);
+  expect(slot.getByText("Running").closest("a")?.getAttribute("aria-current")).toBe("page");
+  expect(preferences(localStorage.getItem(key)).collapsedWorktrees).toEqual(collapsedWorktrees);
+  fireEvent.click(slot.getByLabelText("Worktree inner"));
+  expect(slot.queryByText("Running")).toBeNull();
+  expect(slot.getByText("B")).toBeTruthy();
+  fireEvent.click(slot.getByLabelText("Worktree outer"));
+  expect(slot.queryByText("A")).toBeNull();
 });

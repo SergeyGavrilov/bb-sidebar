@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Archive, Ellipsis } from "lucide-react";
+import { Archive, Ellipsis, GitBranch } from "lucide-react";
 import {
   experimental_ThreadActionsContextMenu as ContextMenu,
   experimental_ThreadActionsMenu as ActionsMenu,
@@ -11,8 +11,8 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { Badge, Icon, backgrounds, type Appearance } from "./icons";
 import { RunDetails } from "./activity";
-import { activityTime, elapsed } from "./model";
-import { Status, type RowStatus } from "./status";
+import { activityTime, elapsed, type TreeRow, type Worktree } from "./model";
+import { ProjectStatus, Status, type RowStatus } from "./status";
 import { Preview, usePreview } from "./preview";
 
 function Branches({ branches }: { branches: boolean[] }) {
@@ -36,6 +36,43 @@ function Branches({ branches }: { branches: boolean[] }) {
         </span>
       ))}
     </span>
+  );
+}
+
+export function WorktreeHeader({
+  group,
+  rows,
+  closed,
+  statuses,
+  toggle,
+}: {
+  group: Worktree;
+  rows: TreeRow[];
+  closed: boolean;
+  statuses: Map<string, RowStatus>;
+  toggle: () => void;
+}) {
+  return (
+    <div className="flex items-center">
+      {!!group.branches.length && <Branches branches={group.branches} />}
+      <button
+        type="button"
+        aria-expanded={!closed}
+        aria-label={"Worktree " + group.label}
+        title={group.label}
+        onClick={toggle}
+        className="flex min-h-7 min-w-0 flex-1 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
+      >
+        <span className="flex w-4 shrink-0 justify-center">
+          <GitBranch size={13} />
+        </span>
+        <span className="truncate">{group.label}</span>
+        <Icon name={closed ? "right" : "down"} size={12} />
+        <span className="ml-auto" />
+        {closed && <ProjectStatus rows={rows.slice(group.start, group.end)} statuses={statuses} />}
+        <span className="text-[11px] tabular-nums">{group.end - group.start}</span>
+      </button>
+    </div>
   );
 }
 
