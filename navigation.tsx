@@ -34,6 +34,54 @@ export function useSidebarScroll(element: HTMLElement, view: string, ready: bool
   }, [element, key, ready]);
 }
 
+// Keep a manual collapse stronger than the automatic reveal of the selected
+// thread, even when bb remounts the sidebar without navigating to a new thread.
+export function useWorktreeCollapse(
+  threadId: string | null,
+  prefs: Preferences,
+  change: (patch: Partial<Preferences>) => void,
+) {
+  const key = experimental_usePluginId() + ":worktree-collapse";
+  const [last, setLast] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(key) ?? "null");
+      if (typeof saved?.threadId === "string" && Array.isArray(saved.keys)) {
+        return { threadId: saved.threadId as string, keys: new Set<string>(saved.keys) };
+      }
+    } catch {
+      /* Session storage is optional. */
+    }
+    return { threadId, keys: new Set<string>() };
+  });
+  const collapsedWorktrees = new Set(prefs.groupByWorktree ? prefs.collapsedWorktrees : []);
+  const manual = last.keys;
+  // During a refresh bb may briefly have no selection.
+  if (threadId && last.threadId !== threadId) setLast({ threadId, keys: new Set() });
+  useLayoutEffect(() => {
+    try {
+      if (last.keys.size)
+        sessionStorage.setItem(key, JSON.stringify({ threadId: last.threadId, keys: [...last.keys] }));
+      else sessionStorage.removeItem(key);
+    } catch {
+      /* Keep the in-memory override. */
+    }
+  }, [key, last]);
+  function toggleWorktree(id: string, closed: boolean) {
+    const keys = new Set(manual);
+    const next = new Set(collapsedWorktrees);
+    if (closed) {
+      keys.delete(id);
+      next.delete(id);
+    } else {
+      keys.add(id);
+      next.add(id);
+    }
+    setLast({ threadId: threadId ?? last.threadId, keys });
+    change({ collapsedWorktrees: [...next] });
+  }
+  return { collapsedWorktrees, manual, toggleWorktree };
+}
+
 export function useProjectDrag(
   ids: string[],
   prefs: Preferences,

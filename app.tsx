@@ -10,7 +10,7 @@ import {
 import { Icon, colorNames, iconNames } from "./icons";
 import { Activity, Focus, Pin } from "lucide-react";
 import { ActivityPanel } from "./activity";
-import { useSidebarScroll, useProjectDrag, ProjectRows } from "./navigation";
+import { useSidebarScroll, useProjectDrag, ProjectRows, useWorktreeCollapse } from "./navigation";
 import { Row, WorktreeHeader } from "./row";
 import { ProjectStatus, PulseEnabled, WorkingDot } from "./status";
 import { useChoices } from "./appearance";
@@ -161,25 +161,11 @@ function Sidebar({
   const recentIds = new Set(recent.map((t) => t.id));
   const common = { now, onNavigate, onError: setError, compact: isCompactViewport };
   const collapsed = new Set(prefs.collapsed);
-  const collapsedWorktrees = new Set(prefs.groupByWorktree ? prefs.collapsedWorktrees : []);
-  const [manuallyClosed, setManuallyClosed] = useState<{ threadId: string | null; keys: Set<string> }>({
-    threadId: activeThreadId,
-    keys: new Set(),
-  });
-  if (manuallyClosed.threadId !== activeThreadId)
-    setManuallyClosed({ threadId: activeThreadId, keys: new Set() });
-  function toggleWorktree(key: string, closed: boolean) {
-    const keys = new Set(manuallyClosed.keys);
-    if (closed) {
-      keys.delete(key);
-      collapsedWorktrees.delete(key);
-    } else {
-      keys.add(key);
-      collapsedWorktrees.add(key);
-    }
-    setManuallyClosed({ threadId: activeThreadId, keys });
-    change({ collapsedWorktrees: [...collapsedWorktrees] });
-  }
+  const { collapsedWorktrees, manual, toggleWorktree } = useWorktreeCollapse(
+    activeThreadId,
+    prefs,
+    change,
+  );
   function toggleProject(id: string) {
     if (prefs.focus) {
       setFocusCollapsed(!focusCollapsed);
@@ -397,9 +383,7 @@ function Sidebar({
           : prefs.autoCollapse
             ? id === expandedProject
             : !collapsed.has(id);
-        const visible = open
-          ? visibleRows(rows, collapsedWorktrees, activeThreadId, manuallyClosed.keys)
-          : [];
+        const visible = open ? visibleRows(rows, collapsedWorktrees, activeThreadId, manual) : [];
         const currentIndex =
           id === currentProject && !recentIds.has(activeThreadId ?? "")
             ? visible.findIndex((row) => !row.closed && row.thread.id === activeThreadId)
@@ -454,7 +438,7 @@ function Sidebar({
             <ProjectRows open={open} view={view}>
               {open &&
                 visible.slice(0, limit).map(({ thread, branches, header, closed = false }) => (
-                  <Fragment key={thread.id}>
+                  <Fragment key={header ? "worktree:" + header.key : thread.id}>
                     {header && (
                       <WorktreeHeader
                         group={header}
@@ -466,6 +450,7 @@ function Sidebar({
                     )}
                     {!closed && (
                       <Row
+                        key={thread.id}
                         {...common}
                         thread={thread}
                         branches={branches}

@@ -15,10 +15,17 @@ import { activityTime, elapsed, type TreeRow, type Worktree } from "./model";
 import { ProjectStatus, Status, type RowStatus } from "./status";
 import { Preview, usePreview } from "./preview";
 
+// A single stroke avoids compositing two translucent lines at the fork.
+function branchPath(lastLevel: boolean, continues: boolean) {
+  if (!lastLevel) return continues ? "M8.5 0V30" : "";
+  const stem = continues ? "M8.5 0V30 M8.5 8.5" : "M8.5 0V8.5";
+  return stem + " Q8.5 15 15 15 H17";
+}
+
 function Branches({ branches }: { branches: boolean[] }) {
   // Align the trunk under the parent's title, past the 16px star and 4px gap.
   return (
-    <span aria-hidden className="flex shrink-0 self-stretch pl-5 text-foreground/30">
+    <span aria-hidden className="flex shrink-0 self-stretch pl-5 text-foreground opacity-[0.16]">
       {branches.map((continues, i) => (
         <span key={i} className="relative w-[18px]">
           <svg
@@ -28,10 +35,7 @@ function Branches({ branches }: { branches: boolean[] }) {
             fill="none"
             stroke="currentColor"
           >
-            {continues && <path d="M8.5 0V30" />}
-            {i === branches.length - 1 && (
-              <path d={continues ? "M8.5 10Q8.5 15 13.5 15H17" : "M8.5 0V10Q8.5 15 13.5 15H17"} />
-            )}
+            <path d={branchPath(i === branches.length - 1, continues)} />
           </svg>
         </span>
       ))}
@@ -60,7 +64,10 @@ export function WorktreeHeader({
         aria-expanded={!closed}
         aria-label={"Worktree " + group.label}
         title={group.label}
-        onClick={toggle}
+        onClick={(event) => {
+          event.stopPropagation();
+          toggle();
+        }}
         className="flex min-h-7 min-w-0 flex-1 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
       >
         <span className="flex w-4 shrink-0 justify-center">

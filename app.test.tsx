@@ -61,7 +61,7 @@ const threads = [
 
 const app = await loadPluginApp(() => import("./app"));
 const unmounts: (() => void)[] = [];
-function mount(rows = threads, compact = false, usage = 0) {
+function mount(rows = threads, compact = false, usage = 0, activeThreadId: string | null = "Running") {
   const scrollElement = document.createElement("div");
   const context = vi.fn(async () => ({
     usage: usage ? { usedTokens: usage, modelContextWindow: 100, estimated: false } : null,
@@ -136,7 +136,7 @@ function mount(rows = threads, compact = false, usage = 0) {
   const slot = renderSlot(
     app.threadLists[0],
     {
-      activeThreadId: "Running",
+      activeThreadId,
       activeProjectId: "alpha",
       onNavigate,
       isCompactViewport: compact,
@@ -840,4 +840,35 @@ it("reveals the selected thread through nested groups without forgetting saved c
   expect(slot.getByText("B")).toBeTruthy();
   fireEvent.click(slot.getByLabelText("Worktree outer"));
   expect(slot.queryByText("A")).toBeNull();
+});
+
+it("keeps a manually closed long worktree closed across refreshes until navigation", () => {
+  const environment = worktree("ledger", "feature/ledger");
+  const rows = Array.from({ length: 26 }, (_, i) => thread("T" + i, { environment }));
+  localStorage.setItem(
+    "sidebar:preferences:v1",
+    JSON.stringify({ recentOpen: false, groupByWorktree: true }),
+  );
+  const headerName = "Worktree feature/ledger";
+  const { slot } = mount(rows, false, 0, "T25");
+  const header = slot.getByLabelText(headerName);
+  expect(slot.getByText("T25")).toBeTruthy();
+  fireEvent.click(header);
+  expect(header.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(header.querySelector("svg")!);
+  expect(slot.getByText("T25")).toBeTruthy();
+  fireEvent.click(slot.getByText("feature/ledger"));
+  expect(slot.queryByText("T25")).toBeNull();
+  unmounts.pop()!();
+  // bb may remount with no selected thread while restoring the previous route.
+  for (const id of [null, "T25"]) {
+    const restored = mount([...rows].reverse(), false, 0, id).slot;
+    expect(restored.getByLabelText(headerName).getAttribute("aria-expanded")).toBe("false");
+    expect(restored.queryByText("T25")).toBeNull();
+    unmounts.pop()!();
+  }
+  const next = mount(rows, false, 0, "T21").slot;
+  expect(next.getByText("T21")).toBeTruthy();
+  fireEvent.click(next.getByLabelText(headerName));
+  expect(next.queryByText("T21")).toBeNull();
 });
