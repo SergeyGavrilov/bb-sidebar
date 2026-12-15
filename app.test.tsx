@@ -889,3 +889,49 @@ it("keeps a manually closed long worktree closed across refreshes until navigati
   fireEvent.click(next.getByLabelText(headerName));
   expect(next.queryByText("T21")).toBeNull();
 });
+
+it.each([false, true])(
+  "opens the right worktree composer without toggling the group (compact=%s)",
+  (compact) => {
+    const rows = ["first", "second"].flatMap((id) =>
+      [1, 2].map((n) =>
+        thread(id + n, { projectId: "beta", environment: worktree(id, "feature/ledger") }),
+      ),
+    );
+    localStorage.setItem("sidebar:preferences:v1", JSON.stringify({ groupByWorktree: true }));
+    const { slot, onNavigate } = mount(rows, compact);
+    const headers = slot.getAllByLabelText("Worktree feature/ledger");
+    const actions = slot.getAllByRole("button", { name: "New thread in worktree feature/ledger" });
+    expect(actions).toHaveLength(2);
+    fireEvent.click(headers[1]);
+    expect(slot.inspection.navigateCalls).toEqual([]);
+    fireEvent.click(actions[1]);
+    fireEvent.click(actions[0]);
+    expect(slot.inspection.navigateCalls).toEqual(
+      ["second", "first"].map((environmentId) => ({
+        method: "toCompose",
+        options: { projectId: "beta", environmentId, focusPrompt: true },
+      })),
+    );
+    expect(onNavigate).toHaveBeenCalledTimes(2);
+    expect(headers.map((el) => el.getAttribute("aria-expanded"))).toEqual(["true", "false"]);
+  },
+);
+
+it("uses the nested worktree when the parent is in another environment", () => {
+  const inner = worktree("inner-env", "feature/inner");
+  const rows = [
+    thread("A", { environment: worktree("outer-env") }),
+    thread("B", { environment: inner, parentThreadId: "A" }),
+    thread("C", { environment: inner, parentThreadId: "A" }),
+  ];
+  localStorage.setItem("sidebar:preferences:v1", JSON.stringify({ groupByWorktree: true }));
+  const { slot } = mount(rows);
+  fireEvent.click(slot.getByLabelText("New thread in worktree feature/inner"));
+  expect(slot.inspection.navigateCalls).toEqual([
+    {
+      method: "toCompose",
+      options: { projectId: "alpha", environmentId: "inner-env", focusPrompt: true },
+    },
+  ]);
+});

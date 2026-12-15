@@ -21,6 +21,8 @@ export function elapsed(time: number, now: number) {
 
 export interface Worktree {
   key: string;
+  projectId: string;
+  environmentId: string;
   label: string;
   branches: boolean[];
   // Slice of the project tree covered by this header, including descendants.
@@ -40,7 +42,7 @@ function worktreeId(t: Thread) {
   return env?.isWorktree ? env.id : null;
 }
 
-type Cluster = { key: string; label: string; members: Thread[] };
+type Cluster = Pick<Worktree, "key" | "label" | "projectId" | "environmentId"> & { members: Thread[] };
 
 // Cluster siblings only. A child in its parent's worktree needs no second header.
 function clusterSiblings(siblings: Thread[], parent?: Thread): (Thread | Cluster)[] {
@@ -59,6 +61,8 @@ function clusterSiblings(siblings: Thread[], parent?: Thread): (Thread | Cluster
       const env = t.environment!;
       group = {
         key: JSON.stringify([t.projectId, parent?.id, id]),
+        projectId: t.projectId,
+        environmentId: id,
         label: env.branchName || env.name || env.path?.split(/[\\/]/).filter(Boolean).pop() || id,
         members: [],
       };
@@ -112,10 +116,9 @@ function flatten(threads: Thread[], groupByWorktree: boolean): TreeRow[] {
       }
       const { node, depth, branches } = visit;
       if ("members" in node) {
-        stack.push({
-          finish: { key: node.key, label: node.label, branches, start: rows.length, end: 0 },
-        });
-        enqueue(node.members, visit);
+        const { members, ...header } = node;
+        stack.push({ finish: { ...header, branches, start: rows.length, end: 0 } });
+        enqueue(members, visit);
         continue;
       }
       if (seen.has(node.id)) continue;

@@ -442,6 +442,8 @@ function Sidebar({
                     {header && (
                       <WorktreeHeader
                         group={header}
+                        compact={isCompactViewport}
+                        onNavigate={onNavigate}
                         closed={closed}
                         statuses={list.statuses}
                         rows={rows}

@@ -29,6 +29,8 @@ Enable Group by worktree in Recent settings to group two or more siblings
 sharing a git worktree inside each project. This is off by default. Recent
 stays flat. Children in the parent worktree stay under their parent. Click
 a branch header to collapse the group. Counts and activity remain visible.
+Hover or tab into a branch header and click + to open the new thread composer
+in that worktree, even when collapsed. Compact clients always show the button.
 The plugin remembers collapsed groups and temporarily reveals a selected
 thread's group. This setting is independent of the bundled Thread list.
 

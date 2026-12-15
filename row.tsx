@@ -5,6 +5,7 @@ import {
   experimental_ThreadActionsMenu as ActionsMenu,
   experimental_useThreadRequests,
   experimental_useSidebarThreadSplit,
+  useBbNavigate,
   useSidebarThreadShortcut,
   useSdk,
   type PluginSidebarThread as Thread,
@@ -45,40 +46,64 @@ function Branches({ branches }: { branches: boolean[] }) {
 
 export function WorktreeHeader({
   group,
+  compact,
+  onNavigate,
   rows,
   closed,
   statuses,
   toggle,
 }: {
   group: Worktree;
+  compact: boolean;
+  onNavigate: () => void;
   rows: TreeRow[];
   closed: boolean;
   statuses: Map<string, RowStatus>;
   toggle: () => void;
 }) {
+  const navigate = useBbNavigate();
+  const newThread = "New thread in worktree " + group.label;
   return (
     <div className={`flex items-center ${group.branches.length ? "" : "pl-[18px]"}`}>
       {!!group.branches.length && <Branches branches={group.branches} />}
-      <button
-        type="button"
-        aria-expanded={!closed}
-        aria-label={"Worktree " + group.label}
-        title={group.label}
-        onClick={(event) => {
-          event.stopPropagation();
-          toggle();
-        }}
-        className="flex min-h-7 min-w-0 flex-1 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
-      >
-        <span className="flex w-4 shrink-0 justify-center">
-          <GitBranch size={13} />
-        </span>
-        <span className="truncate">{group.label}</span>
-        <Icon name={closed ? "right" : "down"} size={12} />
-        <span className="ml-auto" />
-        {closed && <ProjectStatus rows={rows.slice(group.start, group.end)} statuses={statuses} />}
-        <span className="text-[11px] tabular-nums">{group.end - group.start}</span>
-      </button>
+      <div className="group/worktree flex min-w-0 flex-1 items-center rounded-md pr-0.5 text-muted-foreground hover:bg-foreground/5 has-[:focus-visible]:bg-foreground/5">
+        <button
+          type="button"
+          aria-expanded={!closed}
+          aria-label={"Worktree " + group.label}
+          title={group.label}
+          onClick={(event) => {
+            event.stopPropagation();
+            toggle();
+          }}
+          className="flex min-h-7 min-w-0 flex-1 items-center gap-1 rounded-md pl-1.5 pr-1 text-xs hover:text-foreground"
+        >
+          <span className="flex w-4 shrink-0 justify-center">
+            <GitBranch size={13} />
+          </span>
+          <span className="truncate">{group.label}</span>
+          <Icon name={closed ? "right" : "down"} size={12} />
+          <span className="ml-auto" />
+          {closed && <ProjectStatus rows={rows.slice(group.start, group.end)} statuses={statuses} />}
+          <span className="text-[11px] tabular-nums">{group.end - group.start}</span>
+        </button>
+        <button
+          type="button"
+          title={newThread}
+          aria-label={newThread}
+          className={`${actionStyle} shrink-0 ${compact ? "" : "opacity-0 group-hover/worktree:opacity-100 group-has-[:focus-visible]/worktree:opacity-100"}`}
+          onClick={() => {
+            navigate.toCompose({
+              projectId: group.projectId,
+              environmentId: group.environmentId,
+              focusPrompt: true,
+            });
+            onNavigate();
+          }}
+        >
+          <Icon name="plus" />
+        </button>
+      </div>
     </div>
   );
 }
