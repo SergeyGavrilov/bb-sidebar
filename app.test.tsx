@@ -232,3 +232,57 @@ it("uses bb's working status for background activity and waiting hosts", () => {
   );
   expect(working.map((t) => t.id)).toEqual(["Background", "Starting"]);
 });
+
+it("edits icon and background independently in both lists, persists and supports keyboard dismissal", () => {
+  const { slot, recent } = mount();
+  fireEvent.contextMenu(slot.getByText("Alpha"));
+  const panel = within(slot.getByRole("dialog"));
+  const badge = () => recent.getAllByTitle("Alpha")[0].dataset;
+  const initialColor = badge().color;
+  fireEvent.click(panel.getByTitle("Rocket"));
+  expect(badge().icon).toBe("Rocket");
+  expect(badge().color).toBe(initialColor);
+  fireEvent.click(panel.getByTitle("Indigo"));
+  expect(badge().color).toBe("Indigo");
+  expect(badge().icon).toBe("Rocket");
+  expect(slot.container.querySelectorAll('[data-icon="Rocket"][data-color="Indigo"]')).toHaveLength(6);
+  fireEvent.keyDown(slot.getByRole("dialog"), { key: "Escape" });
+  expect(slot.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(slot.getByLabelText("Customize Alpha"));
+  unmounts.pop()!();
+
+  const next = mount();
+  const saved = next.recent.getAllByTitle("Alpha")[0].dataset;
+  expect(saved.icon).toBe("Rocket");
+  expect(saved.color).toBe("Indigo");
+  fireEvent.click(next.slot.getByLabelText("Customize Alpha"));
+  fireEvent.click(next.slot.getByLabelText("Random background"));
+  expect(saved.color).not.toBe("Indigo");
+  expect(saved.icon).toBe("Rocket");
+  const color = saved.color;
+  fireEvent.click(next.slot.getByLabelText("Random icon"));
+  expect(saved.icon).not.toBe("Rocket");
+  expect(saved.color).toBe(color);
+  fireEvent.click(next.slot.getByLabelText("Close"));
+  expect(next.slot.queryByRole("dialog")).toBeNull();
+});
+
+it("recovers from invalid local choices and restores automatic choices across mounts", () => {
+  localStorage.setItem("sidebar:appearance:v1:icons", '{"alpha":{"value":"__proto__","manual":true}}');
+  localStorage.setItem("sidebar:appearance:v1:colors", "invalid");
+  const rows = Array.from({ length: 8 }, (_, i) =>
+    thread("test" + i, { projectId: i === 0 ? "alpha" : "p" + i }),
+  );
+  function badges() {
+    const { slot } = mount(rows);
+    return Array.from(
+      slot.container.querySelectorAll<HTMLElement>('[aria-haspopup="dialog"] [data-icon]'),
+    ).map((e) => [e.dataset.icon, e.dataset.color]);
+  }
+  const first = badges();
+  expect(new Set(first.map(([icon]) => icon)).size).toBe(8);
+  expect(new Set(first.map(([, color]) => color)).size).toBe(8);
+  unmounts.pop()!();
+  rows.reverse();
+  expect(badges()).toEqual(first.reverse());
+});

@@ -15,7 +15,9 @@ import {
   type PluginSidebarThread as Thread,
   type PluginThreadListProps,
 } from "@get-bb/plugin-sdk/app";
-import { Badge, Icon } from "./icons";
+import { Badge, Icon, colorNames, iconNames, type Appearance } from "./icons";
+import { useChoices } from "./appearance";
+import { ProjectMenu } from "./project-menu";
 import {
   activityTime,
   buildList,
@@ -99,7 +101,7 @@ function Status({ thread }: { thread: Thread }) {
 
 interface RowProps {
   thread: Thread;
-  project?: string;
+  project?: { name: string; appearance: Appearance };
   depth?: number;
   now: number;
   current: boolean;
@@ -146,7 +148,7 @@ function Row({
         <div
           className={`flex min-h-[30px] items-center gap-1 rounded-md px-1.5 ${current ? "bg-foreground/[0.065]" : "hover:bg-foreground/[0.045]"}`}
         >
-          {project !== undefined && <Badge id={thread.projectId} name={project} />}
+          {project !== undefined && <Badge {...project} />}
           <button
             type="button"
             aria-label={pin + " " + title}
@@ -205,6 +207,18 @@ function Sidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
     () => buildList(threads, projects, rowStatuses),
     [threads, projects, rowStatuses],
   );
+  const projectIds = useMemo(
+    () => Array.from(new Set([...list.projectById.keys(), ...list.groups.map((group) => group.id)])),
+    [list],
+  );
+  const icons = useChoices(projectIds, "icons", iconNames);
+  const colors = useChoices(projectIds, "colors", colorNames);
+  function appearance(id: string) {
+    return {
+      icon: icons.choices.get(id)?.value ?? iconNames[0],
+      color: colors.choices.get(id)?.value ?? colorNames[0],
+    };
+  }
   const { prefs, change } = usePreferences();
   const [filter, setFilter] = useState<Filter | null>(null);
   const [settings, setSettings] = useState(false);
@@ -327,7 +341,10 @@ function Sidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
             key={thread.id}
             {...common}
             thread={thread}
-            project={list.projectById.get(thread.projectId)?.name ?? thread.projectId}
+            project={{
+              name: list.projectById.get(thread.projectId)?.name ?? thread.projectId,
+              appearance: appearance(thread.projectId),
+            }}
             current={activeThreadId === thread.id}
             shortcutTarget
           />
@@ -340,25 +357,14 @@ function Sidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
         return (
           <section key={id} aria-label={name} className="mt-2 px-2">
             <div className="group flex min-h-8 items-center rounded-md px-2 hover:bg-foreground/[0.045]">
-              <button
-                aria-expanded={open}
-                onClick={() => toggleProject(id)}
-                className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded text-left text-[12px] font-medium text-foreground/85"
-              >
-                <Badge id={id} name={name} />
-                <span className="truncate" title={name}>
-                  {name}
-                </span>
-                <span
-                  className={
-                    open
-                      ? "opacity-0 group-hover:opacity-70 group-focus-within:opacity-70"
-                      : "opacity-70"
-                  }
-                >
-                  <Icon name={open ? "down" : "right"} size={12} />
-                </span>
-              </button>
+              <ProjectMenu
+                open={open}
+                name={name}
+                toggle={() => toggleProject(id)}
+                appearance={appearance(id)}
+                chooseIcon={(value) => icons.choose(id, value)}
+                chooseColor={(value) => colors.choose(id, value)}
+              />
               {href && (
                 <a
                   className="rounded p-1 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-foreground/10"

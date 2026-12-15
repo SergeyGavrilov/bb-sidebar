@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-sidebar",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "engines": {
     "bb": ">=0.52",
@@ -32,5 +32,8 @@
     "build": "bb plugin build",
     "typecheck": "tsc",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "lucide-react": "1.92.0"
   }
 }
