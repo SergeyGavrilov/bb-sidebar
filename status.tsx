@@ -39,7 +39,7 @@ export type RowStatus = ReturnType<typeof threadStatus>;
 
 export const PulseEnabled = createContext(true);
 
-export function WorkingDot() {
+export function WorkingDot({ small = false }: { small?: boolean }) {
   const pulse = useContext(PulseEnabled);
   const dot = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -57,22 +57,22 @@ export function WorkingDot() {
     <span
       aria-hidden
       ref={dot}
-      className="inline-block size-[7px] shrink-0 rounded-full bg-blue-500 ring-2 ring-blue-500/20"
+      className={`inline-block shrink-0 rounded-full bg-blue-500 ${small ? "size-[6px]" : "size-[7px] ring-2 ring-blue-500/20"}`}
     />
   );
 }
 
-function Mark({ kind, count }: { kind: Signal; count?: number }) {
+function Mark({ kind, count, small = false }: { kind: Signal; count?: number; small?: boolean }) {
   const [name, style] = signals[kind];
   const label = count ? name + " (" + count + ")" : name;
   return (
     <span role="img" aria-label={label} title={label} className="inline-flex items-center">
       {kind === "working" ? (
-        <WorkingDot />
+        <WorkingDot small={small} />
       ) : kind === "draft" ? (
-        <Pencil size={11} className={style} />
+        <Pencil size={small ? 7 : 11} className={style} />
       ) : (
-        <span className={`size-[7px] rounded-full ${style}`} />
+        <span className={`${small ? "size-[6px]" : "size-[7px]"} rounded-full ${style}`} />
       )}
     </span>
   );
@@ -80,13 +80,12 @@ function Mark({ kind, count }: { kind: Signal; count?: number }) {
 
 export function Status({ status }: { status: RowStatus }) {
   const { flags, resolved } = status;
-  if (!flags.length && !resolved.rowStatus && resolved.indicator === "none") return null;
   return (
-    <span className="inline-flex shrink-0 items-center gap-[3px]">
+    <span className="flex w-4 flex-wrap items-center justify-center gap-[2px]">
       {flags.map((kind) => (
-        <Mark key={kind} kind={kind} />
+        <Mark key={kind} kind={kind} small={flags.length > 1} />
       ))}
-      {(resolved.rowStatus || !flags.length) && (
+      {!flags.length && (
         <StatusGlyph indicator={resolved.indicator} rowStatus={resolved.rowStatus} size="compact" />
       )}
     </span>

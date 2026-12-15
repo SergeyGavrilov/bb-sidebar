@@ -469,8 +469,29 @@ it("places a nested pin after its link and keeps parent pins at the start", () =
   const { slot } = mount();
   const project = within(slot.getByRole("region", { name: "Alpha" }));
   const link = project.getByText("Child").closest("a")!;
-  expect(link.nextElementSibling).toBe(project.getByLabelText("Pin Child"));
+  expect(link.parentElement?.lastElementChild).toBe(project.getByLabelText("Pin Child").parentElement);
   expect(project.getByText("Running").closest("a")?.previousElementSibling).toBe(
-    project.getByLabelText("Pin Running"),
+    project.getByLabelText("Pin Running").parentElement,
   );
+});
+
+it("shares the pin slot with status marks in Recent and project trees, even for pinned children", () => {
+  const { slot, recent } = mount([
+    thread("Running", { status: "active", runtimeStatus: "active", queuedWork: "waiting" }),
+    thread("Nested", { parentThreadId: "Running", isPinned: true, isUnread: true }),
+    thread("Idle", { isPinned: true }),
+  ]);
+  for (const list of [recent, within(slot.getByRole("region", { name: "Alpha" }))]) {
+    const running = list.getByLabelText("Pin Running").parentElement!;
+    expect(within(running).getByRole("img", { name: "Working" })).toBeTruthy();
+    expect(within(running).getByRole("img", { name: "Queued" })).toBeTruthy();
+    const nested = list.getByLabelText("Unpin Nested").parentElement!;
+    expect(within(nested).getByRole("img", { name: "Unread" })).toBeTruthy();
+    for (const title of ["Running", "Nested"]) {
+      const link = list.getByText(title).closest("a")!;
+      expect(within(link).queryByRole("img")).toBeNull();
+      expect(document.getElementById(link.getAttribute("aria-describedby")!)).toBeTruthy();
+    }
+    expect(list.getByLabelText("Unpin Idle").className).not.toContain("opacity-0");
+  }
 });

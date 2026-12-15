@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Archive, Ellipsis } from "lucide-react";
 import {
   experimental_ThreadActionsContextMenu as ContextMenu,
@@ -79,6 +79,7 @@ export function Row({
   const [pending, setPending] = useState(false);
   const { splitProps } = experimental_useSidebarThreadSplit(thread.id);
   const shortcut = useSidebarThreadShortcut(thread.id);
+  const statusId = useId();
   const title = thread.displayTitle;
   const time = activityTime(thread);
   const pin = thread.isPinned ? "Unpin" : "Pin";
@@ -105,17 +106,34 @@ export function Row({
     }
   }
   const nested = branches && branches.length > 0;
-  const pinButton = (
-    <button
-      type="button"
-      aria-label={pin + " " + title}
-      title={pin}
-      className={`inline-flex h-[22px] w-4 shrink-0 items-center justify-center rounded hover:bg-amber-500/10 hover:text-amber-500 ${thread.isPinned ? "text-amber-500" : compact ? "text-foreground/30" : "text-foreground/40 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100"}`}
-      disabled={pending}
-      onClick={togglePin}
-    >
-      <Icon name="star" filled={thread.isPinned} />
-    </button>
+  const hasStatus =
+    status.flags.length > 0 || !!status.resolved.rowStatus || status.resolved.indicator !== "none";
+  const showStar = compact || (thread.isPinned && !hasStatus);
+  const pinSlot = (
+    <span className="relative inline-flex w-4 shrink-0 flex-col items-center justify-center">
+      {hasStatus && (
+        <span
+          id={statusId}
+          className={
+            compact
+              ? "mb-0.5"
+              : "pointer-events-none absolute group-hover/row:opacity-0 group-has-[:focus-visible]/row:opacity-0"
+          }
+        >
+          <Status status={status} />
+        </span>
+      )}
+      <button
+        type="button"
+        aria-label={pin + " " + title}
+        title={pin}
+        className={`inline-flex w-4 shrink-0 items-center justify-center rounded hover:bg-amber-500/10 hover:text-amber-500 ${compact && hasStatus ? "h-3" : "h-[22px]"} ${thread.isPinned ? "text-amber-500" : "text-foreground/40"} ${showStar ? "" : "opacity-0 group-hover/row:opacity-100 group-has-[:focus-visible]/row:opacity-100"}`}
+        disabled={pending}
+        onClick={togglePin}
+      >
+        <Icon name="star" size={compact && hasStatus ? 11 : 14} filled={thread.isPinned} />
+      </button>
+    </span>
   );
   return (
     <div className="flex items-center">
@@ -131,7 +149,7 @@ export function Row({
             />
           )}
           {project !== undefined && <Badge name={project} appearance={appearance} />}
-          {!nested && pinButton}
+          {!nested && pinSlot}
           <a
             {...splitProps}
             href={thread.href}
@@ -145,6 +163,7 @@ export function Row({
               if (!compact && event.currentTarget.matches(":focus-visible"))
                 preview.schedule(event.currentTarget.parentElement!);
             }}
+            aria-describedby={hasStatus ? statusId : undefined}
             aria-current={current ? "page" : undefined}
             data-sidebar-thread-id={thread.id}
             data-sidebar-thread-shortcut-target={shortcutTarget ? "" : undefined}
@@ -154,7 +173,6 @@ export function Row({
             }}
             className="flex min-h-[30px] min-w-0 flex-1 items-center gap-1.5 rounded text-inherit no-underline"
           >
-            <Status status={status} />
             <span className={`flex-1 truncate ${thread.isUnread || current ? "font-medium" : ""}`}>
               {title}
             </span>
@@ -172,7 +190,6 @@ export function Row({
               )
             )}
           </a>
-          {nested && pinButton}
           {!compact && (
             <div
               className={`shrink-0 items-center group-hover/row:flex group-focus-within/row:flex ${menuOpen ? "flex" : "hidden"}`}
@@ -203,6 +220,7 @@ export function Row({
               />
             </div>
           )}
+          {nested && pinSlot}
           {preview.anchor && <Preview thread={thread} anchor={preview.anchor} close={preview.close} />}
         </div>
       </ContextMenu>
