@@ -12,6 +12,18 @@ threads, green shows unread threads, and the star shows bb pins. Click the selec
 counter again to clear the filter. Clicking a row's star changes the thread's pin
 in bb. Right-click a thread for bb's actions.
 
+Focus beside Recent shows working, unread, pinned and input-blocked threads
+across projects and the current project's tree. Auto-collapse projects in
+Recent settings keeps only one project expanded. Both default to off.
+
+Hover over a title for 500 ms to preview the branch, model (or provider) and
+latest message excerpt. Hover or tab into a desktop row for pin, archive and
+the host menu. Compact clients use long-press for the menu.
+
+Orange means input required, red means a failed turn or send, violet means
+queued work, and a pencil means a draft. Collapsed projects summarize these
+states along with working and unread indicators.
+
 Click the project icon or right-click its name to edit the icon and background
 independently. Random returns that field to automatic selection. The sidebar
 remembers each choice locally. Manual choices take priority. Automatic choices

@@ -1,32 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   definePluginApp,
-  experimental_ThreadActionsContextMenu as ContextMenu,
-  experimental_ThreadStatusGlyph as StatusGlyph,
-  experimental_resolveThreadStatus as resolveStatus,
   experimental_usePluginId,
   experimental_useSidebarThreads,
-  experimental_useSidebarThreadSplit,
-  useSidebarThreadDraft,
-  useSidebarThreadRowStatus,
   useSidebarThreadRowStatuses,
-  useSidebarThreadShortcut,
-  useSdk,
-  type PluginSidebarThread as Thread,
+  useSidebarThreadDraftIds,
   type PluginThreadListProps,
 } from "@get-bb/plugin-sdk/app";
-import { Badge, Icon, colorNames, iconNames, type Appearance } from "./icons";
+import { Icon, colorNames, iconNames } from "./icons";
+import { Focus } from "lucide-react";
+import { Row } from "./row";
+import { ProjectStatus } from "./status";
 import { useChoices } from "./appearance";
 import { ProjectMenu } from "./project-menu";
-import {
-  activityTime,
-  buildList,
-  elapsed,
-  limits,
-  preferences,
-  type Filter,
-  type Preferences,
-} from "./model";
+import { buildList, limits, preferences, type Filter, type Preferences } from "./model";
 
 const chips = [
   [
@@ -70,142 +57,21 @@ function usePreferences() {
   return { prefs, change };
 }
 
-function Status({ thread }: { thread: Thread }) {
-  const { hasUnsubmittedDraft } = useSidebarThreadDraft(thread.id);
-  const rowStatus = useSidebarThreadRowStatus(thread.id);
-  const {
-    indicator,
-    label,
-    rowStatus: resolved,
-    isWorking,
-  } = resolveStatus({
-    thread,
-    hasUnsubmittedDraft,
-    rowStatus,
-    hiddenThreads: [],
-  });
-  if (!resolved && (indicator === "unread-success" || (indicator === "runtime" && isWorking))) {
-    const color = indicator === "unread-success" ? "bg-green-500" : "bg-blue-500";
-    return (
-      <span
-        role="img"
-        aria-label={label ?? undefined}
-        title={label ?? undefined}
-        className={`mx-0.5 size-[7px] shrink-0 rounded-full ring-2 ring-current/5 ${color}`}
-      />
-    );
-  }
-  if (indicator === "none" && !resolved) return null;
-  return <StatusGlyph indicator={indicator} rowStatus={resolved} size="compact" />;
-}
-
-interface RowProps {
-  thread: Thread;
-  project?: { name: string; appearance: Appearance };
-  depth?: number;
-  now: number;
-  current: boolean;
-  shortcutTarget: boolean;
-  onNavigate: () => void;
-  onError: (message: string) => void;
-}
-
-function Row({
-  thread,
-  project,
-  depth = 0,
-  current,
-  now,
-  shortcutTarget,
-  onNavigate,
-  onError,
-}: RowProps) {
-  const sdk = useSdk();
-  const [pending, setPending] = useState(false);
-  const { splitProps } = experimental_useSidebarThreadSplit(thread.id);
-  const shortcut = useSidebarThreadShortcut(thread.id);
-  const title = thread.displayTitle;
-  const time = activityTime(thread);
-  const pin = thread.isPinned ? "Unpin" : "Pin";
-  async function togglePin() {
-    setPending(true);
-    try {
-      const args = { threadId: thread.id };
-      if (thread.isPinned) await sdk.threads.unpin(args);
-      else await sdk.threads.pin(args);
-    } catch {
-      onError(`Could not ${pin.toLowerCase()} “${title}”. Try again.`);
-    } finally {
-      setPending(false);
-    }
-  }
-  return (
-    <div
-      style={depth ? { marginLeft: Math.min(depth, 4) * 22 - 6 } : undefined}
-      className={depth ? "border-l border-border pl-1.5" : ""}
-    >
-      <ContextMenu thread={thread}>
-        <div
-          className={`flex min-h-[30px] items-center gap-1 rounded-md px-1.5 ${current ? "bg-foreground/[0.065]" : "hover:bg-foreground/[0.045]"}`}
-        >
-          {project !== undefined && <Badge {...project} />}
-          <button
-            type="button"
-            aria-label={pin + " " + title}
-            title={pin}
-            className={`inline-flex size-[22px] shrink-0 items-center justify-center rounded hover:bg-amber-500/10 hover:text-amber-500 ${thread.isPinned ? "text-amber-500" : "text-foreground/30"}`}
-            disabled={pending}
-            onClick={togglePin}
-          >
-            <Icon name="star" filled={thread.isPinned} />
-          </button>
-          <a
-            {...splitProps}
-            href={thread.href}
-            aria-current={current ? "page" : undefined}
-            data-sidebar-thread-id={thread.id}
-            data-sidebar-thread-shortcut-target={shortcutTarget ? "" : undefined}
-            aria-keyshortcuts={shortcutTarget ? shortcut?.ariaKeyshortcuts : undefined}
-            onClick={(event) => {
-              if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onNavigate();
-            }}
-            className="flex min-h-[30px] min-w-0 flex-1 items-center gap-1.5 rounded text-inherit no-underline"
-          >
-            <Status thread={thread} />
-            <span
-              title={title}
-              className={`flex-1 truncate ${thread.isUnread || current ? "font-medium" : ""}`}
-            >
-              {title}
-            </span>
-            {shortcut && shortcutTarget ? (
-              <kbd className="text-xs">{shortcut.label}</kbd>
-            ) : (
-              project !== undefined && (
-                <time
-                  className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
-                  title={new Date(time).toLocaleString()}
-                >
-                  {elapsed(time, now)}
-                </time>
-              )
-            )}
-          </a>
-        </div>
-      </ContextMenu>
-    </div>
-  );
-}
-
 const moreClass =
   "ml-8 rounded px-1 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-foreground/5";
 
-function Sidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
+function Sidebar({
+  activeThreadId,
+  activeProjectId,
+  onNavigate,
+  isCompactViewport,
+}: PluginThreadListProps) {
   const { status, threads, projects } = experimental_useSidebarThreads();
   const rowStatuses = useSidebarThreadRowStatuses();
+  const drafts = useSidebarThreadDraftIds(threads);
   const list = useMemo(
-    () => buildList(threads, projects, rowStatuses),
-    [threads, projects, rowStatuses],
+    () => buildList(threads, projects, rowStatuses, drafts),
+    [threads, projects, rowStatuses, drafts],
   );
   const projectIds = useMemo(
     () => Array.from(new Set([...list.projectById.keys(), ...list.groups.map((group) => group.id)])),
@@ -230,11 +96,36 @@ function Sidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
     return () => clearInterval(timer);
   }, []);
 
-  const recent = !prefs.recentOpen ? [] : filter ? list[filter] : list.sorted.slice(0, prefs.limit);
+  const currentProject =
+    activeProjectId ?? list.sorted.find((t) => t.id === activeThreadId)?.projectId ?? null;
+  const [expandedProject, setExpandedProject] = useState(currentProject);
+  const [focusCollapsed, setFocusCollapsed] = useState(false);
+  useEffect(() => {
+    setFocusCollapsed(false);
+  }, [currentProject, prefs.focus]);
+  useEffect(() => {
+    setExpandedProject(currentProject);
+  }, [currentProject, prefs.autoCollapse]);
+  const groups = prefs.focus ? list.groups.filter((group) => group.id === currentProject) : list.groups;
+  const recent = !prefs.recentOpen
+    ? []
+    : filter
+      ? list[filter]
+      : prefs.focus
+        ? list.important
+        : list.sorted.slice(0, prefs.limit);
   const recentIds = new Set(recent.map((t) => t.id));
-  const common = { now, onNavigate, onError: setError };
+  const common = { now, onNavigate, onError: setError, compact: isCompactViewport };
   const collapsed = new Set(prefs.collapsed);
   function toggleProject(id: string) {
+    if (prefs.focus) {
+      setFocusCollapsed(!focusCollapsed);
+      return;
+    }
+    if (prefs.autoCollapse) {
+      setExpandedProject(id === expandedProject ? null : id);
+      return;
+    }
     change({
       collapsed: collapsed.has(id)
         ? prefs.collapsed.filter((key) => key !== id)
@@ -261,7 +152,7 @@ function Sidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
         </button>
       )}
       <section aria-label="Recent threads" className="border-b border-border px-2 pb-2">
-        <div className="flex min-h-8 flex-wrap items-center gap-1 px-1.5">
+        <div className="flex min-h-8 flex-wrap items-center gap-0.5 px-1">
           <button
             className="mr-0.5 flex items-center gap-1 rounded py-1 text-xs font-medium text-foreground/80 hover:text-foreground"
             aria-expanded={prefs.recentOpen}
@@ -283,7 +174,7 @@ function Sidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
                   setFilter(key === filter ? null : key);
                   if (!prefs.recentOpen) change({ recentOpen: true });
                 }}
-                className={`inline-flex min-h-[18px] items-center gap-1 rounded-full px-1.5 text-[11px] font-medium leading-none hover:ring-1 aria-pressed:ring-1 ${colors}`}
+                className={`inline-flex min-h-[18px] items-center gap-[3px] rounded-full px-1 text-[11px] font-medium leading-none hover:ring-1 aria-pressed:ring-1 ${colors}`}
               >
                 {key === "pinned" ? (
                   <Icon name="star" size={11} filled />
@@ -294,15 +185,29 @@ function Sidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
               </button>
             );
           })}
-          <button
-            className="ml-auto inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-foreground/5"
-            aria-expanded={settings}
-            aria-label="Sidebar settings"
-            title="Sidebar settings"
-            onClick={() => setSettings(!settings)}
-          >
-            <Icon name="settings" />
-          </button>
+          <div className="ml-auto flex items-center">
+            <button
+              title="Focus"
+              aria-label="Focus"
+              aria-pressed={prefs.focus}
+              className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-foreground/5 aria-pressed:bg-blue-500/15 aria-pressed:text-blue-500"
+              onClick={() => {
+                setFilter(null);
+                change({ focus: !prefs.focus, recentOpen: true });
+              }}
+            >
+              <Focus size={15} />
+            </button>
+            <button
+              className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-foreground/5"
+              aria-expanded={settings}
+              aria-label="Sidebar settings"
+              title="Sidebar settings"
+              onClick={() => setSettings(!settings)}
+            >
+              <Icon name="settings" />
+            </button>
+          </div>
         </div>
         {settings && (
           <div className="mb-1 rounded-md bg-foreground/5 p-2 text-xs">
@@ -318,22 +223,39 @@ function Sidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
                 ))}
               </select>
             </label>
-            <div className="mt-2 flex justify-between">
-              <button className="hover:underline" onClick={() => change({ collapsed: [] })}>
-                Expand all
-              </button>
-              <button
-                className="hover:underline"
-                onClick={() => change({ collapsed: list.groups.map((g) => g.id) })}
-              >
-                Collapse all
-              </button>
-            </div>
+            <label className="mt-2 flex items-center justify-between gap-2">
+              Auto-collapse projects
+              <input
+                type="checkbox"
+                checked={prefs.autoCollapse}
+                onChange={(event) => change({ autoCollapse: event.target.checked })}
+              />
+            </label>
+            {!prefs.focus && (
+              <div className="mt-2 flex justify-between">
+                <button
+                  className="hover:underline"
+                  onClick={() => change({ collapsed: [], autoCollapse: false })}
+                >
+                  Expand all
+                </button>
+                <button
+                  className="hover:underline"
+                  onClick={() =>
+                    prefs.autoCollapse
+                      ? setExpandedProject(null)
+                      : change({ collapsed: list.groups.map((g) => g.id) })
+                  }
+                >
+                  Collapse all
+                </button>
+              </div>
+            )}
           </div>
         )}
         {prefs.recentOpen && !recent.length && (
           <p className="px-2 py-1 text-xs text-muted-foreground">
-            {filter ? "No matching threads." : "No recent threads."}
+            {filter || prefs.focus ? "No matching threads." : "No recent threads."}
           </p>
         )}
         {recent.map((thread) => (
@@ -341,18 +263,25 @@ function Sidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
             key={thread.id}
             {...common}
             thread={thread}
-            project={{
-              name: list.projectById.get(thread.projectId)?.name ?? thread.projectId,
-              appearance: appearance(thread.projectId),
-            }}
+            project={list.projectById.get(thread.projectId)?.name ?? thread.projectId}
+            appearance={appearance(thread.projectId)}
+            status={list.statuses.get(thread.id)!}
             current={activeThreadId === thread.id}
             shortcutTarget
           />
         ))}
       </section>
-      {list.groups.map(({ id, name, href, rows }) => {
-        const open = !collapsed.has(id);
-        const limit = projectLimits.get(id) ?? 6;
+      {groups.map(({ id, name, href, rows }) => {
+        const open = prefs.focus
+          ? !focusCollapsed
+          : prefs.autoCollapse
+            ? id === expandedProject
+            : !collapsed.has(id);
+        const currentIndex =
+          id === currentProject && !recentIds.has(activeThreadId ?? "")
+            ? rows.findIndex((row) => row.thread.id === activeThreadId)
+            : -1;
+        const limit = Math.max(projectLimits.get(id) ?? 6, currentIndex + 1);
         const remaining = rows.length - limit;
         return (
           <section key={id} aria-label={name} className="mt-2 px-2">
@@ -365,6 +294,7 @@ function Sidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
                 chooseIcon={(value) => icons.choose(id, value)}
                 chooseColor={(value) => colors.choose(id, value)}
               />
+              {!open && <ProjectStatus rows={rows} statuses={list.statuses} />}
               {href && (
                 <a
                   className="rounded p-1 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-foreground/10"
@@ -380,17 +310,19 @@ function Sidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
             {open &&
               rows
                 .slice(0, limit)
-                .map(({ thread, depth }) => (
+                .map(({ thread, branches }) => (
                   <Row
                     key={thread.id}
                     {...common}
                     thread={thread}
-                    depth={depth}
+                    branches={branches}
+                    appearance={appearance(id)}
+                    status={list.statuses.get(thread.id)!}
                     current={activeThreadId === thread.id && !recentIds.has(thread.id)}
                     shortcutTarget={!recentIds.has(thread.id)}
                   />
                 ))}
-            {open && rows.length > 6 && (
+            {open && (remaining > 0 || limit > Math.max(6, currentIndex + 1)) && (
               <button
                 className={moreClass}
                 onClick={() => {

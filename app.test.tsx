@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
-import { fireEvent, within } from "@testing-library/react";
+import { act, fireEvent, within } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import type { PluginSidebarThread as Thread } from "@get-bb/plugin-sdk/app";
 import { buildList, elapsed, preferences } from "./model";
@@ -60,7 +60,27 @@ const threads = [
 
 const app = await loadPluginApp(() => import("./app"));
 const unmounts: (() => void)[] = [];
-function mount(rows = threads) {
+function mount(rows = threads, compact = false) {
+  const experimental_headState = vi.fn(async () => ({
+    activePromptMode: null,
+    contextWindowUsage: null,
+    extensionStates: {},
+    modelFallback: null,
+    pendingTodos: null,
+    providerCommands: null,
+    sessionOptions: [
+      {
+        type: "select" as const,
+        id: "model",
+        value: "demo",
+        category: null,
+        label: "Model",
+        description: null,
+        pendingValue: null,
+        values: [{ id: "demo", label: "Demo model", description: null, group: null }],
+      },
+    ],
+  }));
   const onNavigate = vi.fn();
   const pin = vi.fn(async () => {
     throw new Error("offline");
@@ -74,18 +94,44 @@ function mount(rows = threads) {
       activeThreadId: "Running",
       activeProjectId: "alpha",
       onNavigate,
-      isCompactViewport: false,
+      isCompactViewport: compact,
       experimental_scrollElement: document.createElement("div"),
     },
     {
       pluginId: "sidebar",
       sidebarThreads: { threads: rows, projects },
-      sdk: { threads: { pin, unpin } },
+      sidebarDraftThreadIds: ["Draft"],
+      conversationOutlines: {
+        Running: {
+          user: [
+            {
+              id: "u",
+              messageSeq: 10,
+              preview: "New prompt",
+              role: "user",
+              senderThreadId: null,
+              attachmentSummary: null,
+            },
+          ],
+          assistant: [
+            {
+              id: "a",
+              messageSeq: 9,
+              preview: "Previous reply",
+              role: "assistant",
+              senderThreadId: null,
+              attachmentSummary: null,
+            },
+          ],
+        },
+      },
+      sdk: { threads: { pin, unpin, experimental_headState } },
     },
   );
   unmounts.push(() => slot.lifecycle.unmount());
   return {
     slot,
+    experimental_headState,
     onNavigate,
     pin,
     unpin,
@@ -149,6 +195,8 @@ it("handles clock skew, elapsed time boundaries and malformed preferences", () =
   expect(preferences("{")).toEqual(preferences(null));
   expect(preferences('{"limit":-1,"collapsed":[true,1,"a"]}')).toEqual({
     recentOpen: true,
+    focus: false,
+    autoCollapse: false,
     limit: 6,
     collapsed: ["a"],
   });
@@ -285,4 +333,120 @@ it("recovers from invalid local choices and restores automatic choices across mo
   unmounts.pop()!();
   rows.reverse();
   expect(badges()).toEqual(first.reverse());
+});
+
+it("focus shows important threads across all projects plus the active project, without the recent limit", () => {
+  const extra = [
+    thread("Waiting", { projectId: "beta", hasPendingInteraction: true }),
+    thread("Idle", { projectId: "beta" }),
+    thread("Older pin", { projectId: "beta", isPinned: true }),
+  ];
+  localStorage.setItem("sidebar:preferences:v1", JSON.stringify({ limit: 3 }));
+  const { slot, recent } = mount([...threads, ...extra]);
+  fireEvent.click(slot.getByTitle("Focus"));
+  expect(recent.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
+    "#Running",
+    "#Favorite",
+    "#Reply",
+    "#Waiting",
+    "#Older pin",
+  ]);
+  expect(slot.getByText("Child")).toBeTruthy();
+  expect(slot.queryByText("beta")).toBeNull();
+  expect(slot.queryByText("Idle")).toBeNull();
+  fireEvent.click(slot.getByTitle("Focus"));
+  expect(recent.getAllByRole("link")).toHaveLength(3);
+  expect(slot.getByText("Idle")).toBeTruthy();
+});
+
+it("auto-collapse is optional, follows project expansion and restores manual choices", () => {
+  const { slot } = mount([...threads, thread("Other", { projectId: "beta" })]);
+  const alpha = slot.getByText("Alpha");
+  const beta = slot.getByText("beta");
+  const expanded = (node: HTMLElement) => node.closest("button")?.getAttribute("aria-expanded");
+  fireEvent.click(alpha);
+  fireEvent.click(slot.getByTitle("Sidebar settings"));
+  const toggle = slot.getByLabelText("Auto-collapse projects");
+  fireEvent.click(toggle);
+  expect([expanded(alpha), expanded(beta)]).toEqual(["true", "false"]);
+  fireEvent.click(beta);
+  expect([expanded(alpha), expanded(beta)]).toEqual(["false", "true"]);
+  fireEvent.click(alpha);
+  fireEvent.click(toggle);
+  expect([expanded(alpha), expanded(beta)]).toEqual(["false", "true"]);
+});
+
+it("shows drafts and concurrent states, and counts all hidden rows in the project", () => {
+  const { slot, recent } = mount([
+    thread("Busy", { status: "active", runtimeStatus: "active", queuedWork: "waiting" }),
+    thread("Ask", { hasPendingInteraction: true }),
+    thread("Failed", { status: "error" }),
+    thread("Draft"),
+    thread("Fresh", { isUnread: true }),
+    thread("More"),
+    thread("Ask again", { hasPendingInteraction: true }),
+  ]);
+  const project = within(slot.getByRole("region", { name: "Alpha" }));
+  const labels = ["Working", "Queued", "Waiting for input", "Failed", "Draft", "Unread"];
+  for (const name of labels) expect(recent.getByRole("img", { name })).toBeTruthy();
+  fireEvent.click(slot.getByText("Alpha"));
+  for (const name of labels)
+    expect(
+      project.getByRole("img", { name: name + (name === "Waiting for input" ? " (2)" : " (1)") }),
+    ).toBeTruthy();
+});
+
+it("uses the native archive and actions menu without navigating", () => {
+  const { slot, recent, onNavigate } = mount();
+  fireEvent.click(recent.getByLabelText("Archive Running"));
+  expect(slot.inspection.experimental_threadRequestCalls).toEqual([
+    { method: "requestArchive", threadIds: ["Running"] },
+  ]);
+  fireEvent.click(recent.getByLabelText("Actions for Running"));
+  expect(recent.getByRole("menu")).toBeTruthy();
+  expect(onNavigate).not.toHaveBeenCalled();
+});
+
+it("mounts the preview only after 500ms, picks the newest message and closes on Escape", async () => {
+  vi.useFakeTimers();
+  try {
+    const { recent, experimental_headState } = mount();
+    const link = recent.getByText("Running").closest("a")!;
+    fireEvent.mouseEnter(link);
+    await act(() => vi.advanceTimersByTimeAsync(499));
+    expect(experimental_headState).not.toHaveBeenCalled();
+    fireEvent.mouseLeave(link);
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(recent.queryByRole("tooltip")).toBeNull();
+    fireEvent.mouseEnter(link);
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(experimental_headState).toHaveBeenCalledOnce();
+    const tooltip = recent.getByRole("tooltip");
+    expect(tooltip.textContent).toContain("New prompt");
+    expect(tooltip.textContent).toContain("Demo model");
+    expect(tooltip.textContent).not.toContain("Previous reply");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(recent.queryByRole("tooltip")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the native long-press surface on compact screens without desktop hover actions", () => {
+  const { recent } = mount(threads, true);
+  expect(recent.queryByTitle("Archive")).toBeNull();
+  expect(recent.getByLabelText("Pin Running").className).not.toContain("opacity-0");
+});
+
+it("continues rounded connectors through nested siblings", () => {
+  const rows = buildList(
+    [
+      thread("A"),
+      thread("B", { parentThreadId: "A" }),
+      thread("C", { parentThreadId: "B" }),
+      thread("D", { parentThreadId: "A" }),
+    ],
+    projects,
+  ).groups[0].rows;
+  expect(rows.map((r) => r.branches)).toEqual([[], [true], [true, false], [false]]);
 });

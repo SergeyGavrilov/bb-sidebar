@@ -1,10 +1,8 @@
-import {
-  experimental_resolveThreadStatus as resolveStatus,
-  type PluginSidebarThreadRowStatus,
-} from "@get-bb/plugin-sdk/app";
+import { threadStatus } from "./status";
 import type {
   PluginSidebarThread as Thread,
   PluginSidebarProject as Project,
+  PluginSidebarThreadRowStatus,
 } from "@get-bb/plugin-sdk/app";
 
 export type Filter = "working" | "unread" | "pinned";
@@ -24,6 +22,7 @@ export function elapsed(time: number, now: number) {
 export interface TreeRow {
   thread: Thread;
   depth: number;
+  branches: boolean[];
 }
 
 // Walk iteratively so long chains and missing or cyclic parents cannot break the sidebar.
@@ -44,7 +43,7 @@ function flatten(threads: Thread[]): TreeRow[] {
   const rows: TreeRow[] = [];
   for (const root of [...roots, ...threads]) {
     if (seen.has(root.id)) continue;
-    const stack = [{ thread: root, depth: 0 }];
+    const stack: TreeRow[] = [{ thread: root, depth: 0, branches: [] }];
     while (stack.length) {
       const row = stack.pop()!;
       if (seen.has(row.thread.id)) continue;
@@ -52,7 +51,9 @@ function flatten(threads: Thread[]): TreeRow[] {
       rows.push(row);
       const descendants = children.get(row.thread.id) ?? [];
       for (let i = descendants.length - 1; i >= 0; i--) {
-        stack.push({ thread: descendants[i], depth: row.depth + 1 });
+        // Each level records whether the branch continues to another sibling.
+        const branches = [...row.branches.slice(0, 3), i < descendants.length - 1];
+        stack.push({ thread: descendants[i], depth: row.depth + 1, branches });
       }
     }
   }
@@ -63,6 +64,7 @@ export function buildList(
   threads: readonly Thread[],
   projects: readonly Project[],
   rowStatuses?: ReadonlyMap<string, PluginSidebarThreadRowStatus>,
+  drafts?: ReadonlySet<string>,
 ) {
   const sorted = threads
     .filter((t) => !t.isHidden && !t.isArchived)
@@ -80,19 +82,27 @@ export function buildList(
     href: projectById.get(id)?.href,
     rows: flatten(group),
   }));
+  const statuses = new Map(
+    sorted.map((thread) => [
+      thread.id,
+      threadStatus(thread, drafts?.has(thread.id) ?? false, rowStatuses?.get(thread.id)),
+    ]),
+  );
+  const working = sorted.filter((thread) => statuses.get(thread.id)!.flags.includes("working"));
+  const important = sorted.filter(
+    (thread) =>
+      thread.isPinned ||
+      thread.isUnread ||
+      thread.hasPendingInteraction ||
+      statuses.get(thread.id)!.flags.includes("working"),
+  );
   return {
     sorted,
+    statuses,
+    important,
     projectById,
     groups,
-    working: sorted.filter(
-      (thread) =>
-        resolveStatus({
-          thread,
-          hiddenThreads: [],
-          hasUnsubmittedDraft: false,
-          rowStatus: rowStatuses?.get(thread.id) ?? null,
-        }).isWorking,
-    ),
+    working,
     unread: sorted.filter((t) => t.isUnread),
     pinned: sorted.filter((t) => t.isPinned),
   };
@@ -100,6 +110,8 @@ export function buildList(
 
 export interface Preferences {
   recentOpen: boolean;
+  focus: boolean;
+  autoCollapse: boolean;
   limit: number;
   collapsed: string[];
 }
@@ -107,11 +119,13 @@ export interface Preferences {
 export const limits = [3, 6, 10, 20];
 
 export function preferences(raw: string | null): Preferences {
-  const defaults = { recentOpen: true, limit: 6, collapsed: [] };
+  const defaults = { recentOpen: true, focus: false, autoCollapse: false, limit: 6, collapsed: [] };
   try {
     const value = JSON.parse(raw ?? "null");
     return {
       recentOpen: value?.recentOpen !== false,
+      focus: value?.focus === true,
+      autoCollapse: value?.autoCollapse === true,
       limit: limits.includes(value?.limit) ? value.limit : defaults.limit,
       collapsed: Array.isArray(value?.collapsed)
         ? value.collapsed.filter((id: unknown) => typeof id === "string")
