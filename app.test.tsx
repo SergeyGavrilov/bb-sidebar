@@ -754,6 +754,23 @@ it("opts into worktree groups in project trees only, preserving order and child 
   expect(titles()).toEqual(original);
 });
 
+it("indents worktree members and their descendants without moving ordinary siblings", () => {
+  const environment = worktree("ledger");
+  const threads = [
+    thread("Plain"),
+    thread("First", { environment }),
+    thread("Child", { environment, parentThreadId: "First" }),
+    thread("Last", { environment }),
+  ];
+  const { rows } = buildList(threads, projects, undefined, undefined, undefined, true).groups[0];
+  expect(rows.map((row) => row.branches)).toEqual([
+    [],
+    [false, true],
+    [false, true, false],
+    [false, false],
+  ]);
+});
+
 it("only groups siblings in the same known worktree, independently of branch names", () => {
   const a = worktree("a", "main"),
     b = worktree("b", "main"),

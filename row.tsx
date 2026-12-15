@@ -57,7 +57,7 @@ export function WorktreeHeader({
   toggle: () => void;
 }) {
   return (
-    <div className="flex items-center">
+    <div className={`flex items-center ${group.branches.length ? "" : "pl-[18px]"}`}>
       {!!group.branches.length && <Branches branches={group.branches} />}
       <button
         type="button"

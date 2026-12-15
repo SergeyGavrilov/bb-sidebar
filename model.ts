@@ -92,8 +92,11 @@ function flatten(threads: Thread[], groupByWorktree: boolean): TreeRow[] {
     const owner = parent?.node;
     const nodes =
       groupByWorktree && (!owner || !("members" in owner)) ? clusterSiblings(siblings, owner) : siblings;
+    // Reserve a blank tree column for the worktree icon without extending a connector through it.
+    const prefix = parent?.branches.slice(0, 3) ?? [];
+    if (owner && "members" in owner && prefix.length < 3) prefix.push(false);
     for (let i = nodes.length - 1; i >= 0; i--) {
-      const branches = parent ? [...parent.branches.slice(0, 3), i < nodes.length - 1] : [];
+      const branches = parent ? [...prefix, i < nodes.length - 1] : [];
       stack.push({ node: nodes[i], depth: parent ? parent.depth + 1 : 0, branches });
     }
   }
