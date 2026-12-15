@@ -45,7 +45,7 @@ the host menu. Compact clients use long-press for the menu.
 Working dots pulse in place, including the Recent counter and collapsed projects.
 Turn off Pulse activity in Recent settings for static dots. On desktop, status marks share the pin slot and give way to the star on row
 hover or keyboard focus. Pinned rows without status always show the filled star.
-The slot is on the right in nested rows. Compact clients stack status above the star.
+The slot is on the right in Recent, project and worktree rows. Compact clients stack status above the star.
 
 Orange means input required, red means a failed turn or send, violet means
 queued work, and a pencil means a draft. Collapsed projects summarize these

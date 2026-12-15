@@ -24,7 +24,7 @@ function branchPath(lastLevel: boolean, continues: boolean) {
 }
 
 function Branches({ branches }: { branches: boolean[] }) {
-  // Align the trunk under the parent's title, past the 16px star and 4px gap.
+  // Match the title inset of top-level project threads.
   return (
     <span aria-hidden className="flex shrink-0 self-stretch pl-5 text-foreground opacity-[0.16]">
       {branches.map((continues, i) => (
@@ -43,6 +43,11 @@ function Branches({ branches }: { branches: boolean[] }) {
     </span>
   );
 }
+
+// Both headers have 2px of right padding. Center the plus on the same axis
+// as each thread's 16px status slot with its 6px inset.
+export const newThreadAction =
+  "inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground";
 
 export function WorktreeHeader({
   group,
@@ -91,7 +96,7 @@ export function WorktreeHeader({
           type="button"
           title={newThread}
           aria-label={newThread}
-          className={`${actionStyle} shrink-0 ${compact ? "" : "opacity-0 group-hover/worktree:opacity-100 group-has-[:focus-visible]/worktree:opacity-100"}`}
+          className={`${newThreadAction} ${compact ? "" : "opacity-0 group-hover/worktree:opacity-100 group-has-[:focus-visible]/worktree:opacity-100"}`}
           onClick={() => {
             navigate.toCompose({
               projectId: group.projectId,
@@ -177,6 +182,7 @@ export function Row({
     }
   }
   const nested = branches && branches.length > 0;
+  const titleInset = project !== undefined ? "pl-[9px]" : nested ? "pl-1.5" : "pl-[26px]";
   const hasStatus =
     status.flags.length > 0 || !!status.resolved.rowStatus || status.resolved.indicator !== "none";
   const showStar = compact || (thread.isPinned && !hasStatus);
@@ -211,7 +217,7 @@ export function Row({
       {nested && <Branches branches={branches} />}
       <ContextMenu thread={thread} onOpenChange={menuChanged}>
         <div
-          className={`group/row relative flex min-h-[30px] min-w-0 flex-1 items-center gap-1 rounded-md pr-1.5 ${project !== undefined ? "pl-[9px]" : "pl-1.5"} ${current ? "bg-foreground/[0.065]" : "hover:bg-foreground/[0.045]"}`}
+          className={`group/row relative flex min-h-[30px] min-w-0 flex-1 items-center gap-1 rounded-md pr-1.5 ${titleInset} ${current ? "bg-foreground/[0.065]" : "hover:bg-foreground/[0.045]"}`}
         >
           {current && (
             <span
@@ -220,7 +226,6 @@ export function Row({
             />
           )}
           {project !== undefined && <Badge name={project} appearance={appearance} />}
-          {!nested && pinSlot}
           <a
             {...splitProps}
             href={thread.href}
@@ -293,7 +298,7 @@ export function Row({
               />
             </div>
           )}
-          {nested && pinSlot}
+          {pinSlot}
           {preview.anchor && (
             <Preview working={working} thread={thread} anchor={preview.anchor} close={preview.close} />
           )}

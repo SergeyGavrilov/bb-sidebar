@@ -520,14 +520,16 @@ it("can turn off all working indicators' pulsing and remembers the preference", 
   expect(next.recent.getByRole("img", { name: "Working" })).toBeTruthy();
 });
 
-it("places a nested pin after its link and keeps parent pins at the start", () => {
-  const { slot } = mount();
+it.each([false, true])("keeps every pin after its thread link and actions (compact=%s)", (compact) => {
+  const { slot, recent } = mount(threads, compact);
   const project = within(slot.getByRole("region", { name: "Alpha" }));
-  const link = project.getByText("Child").closest("a")!;
-  expect(link.parentElement?.lastElementChild).toBe(project.getByLabelText("Pin Child").parentElement);
-  expect(project.getByText("Running").closest("a")?.previousElementSibling).toBe(
-    project.getByLabelText("Pin Running").parentElement,
-  );
+  for (const list of [recent, project]) {
+    for (const title of ["Child", "Running", "Reply", "Favorite"]) {
+      const link = list.getByText(title).closest("a")!;
+      const pin = list.getByLabelText((title === "Favorite" ? "Unpin " : "Pin ") + title);
+      expect(link.parentElement?.lastElementChild).toBe(pin.parentElement);
+    }
+  }
 });
 
 it("shares the pin slot with status marks in Recent and project trees, even for pinned children", () => {

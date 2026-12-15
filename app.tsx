@@ -11,7 +11,7 @@ import { Icon, colorNames, iconNames } from "./icons";
 import { Activity, Focus, Pin } from "lucide-react";
 import { ActivityPanel } from "./activity";
 import { useSidebarScroll, useProjectDrag, ProjectRows, useWorktreeCollapse } from "./navigation";
-import { Row, WorktreeHeader } from "./row";
+import { newThreadAction, Row, WorktreeHeader } from "./row";
 import { ProjectStatus, PulseEnabled, WorkingDot } from "./status";
 import { useChoices } from "./appearance";
 import { ProjectMenu } from "./project-menu";
@@ -396,7 +396,7 @@ function Sidebar({
           <section key={id} {...drag.destination(id)} aria-label={name} className="mt-2 px-2">
             <div
               {...drag.draggable(id)}
-              className="group flex min-h-8 items-center rounded-md px-2 hover:bg-foreground/[0.045]"
+              className="group flex min-h-8 items-center rounded-md pl-2 pr-0.5 hover:bg-foreground/[0.045]"
             >
               <ProjectMenu
                 open={open}
@@ -425,7 +425,7 @@ function Sidebar({
               </button>
               {href && (
                 <a
-                  className="rounded p-1 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-foreground/10"
+                  className={`${newThreadAction} ${isCompactViewport ? "" : "opacity-0 group-hover:opacity-100 focus:opacity-100"}`}
                   href={href}
                   aria-label={"New thread in " + name}
                   title="New thread"
