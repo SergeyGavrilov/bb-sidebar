@@ -1,0 +1,234 @@
+import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { fireEvent, within } from "@testing-library/react";
+import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
+import type { PluginSidebarThread as Thread } from "@get-bb/plugin-sdk/app";
+import { buildList, elapsed, preferences } from "./model";
+
+function thread(id: string, patch: Partial<Thread> = {}): Thread {
+  return {
+    id,
+    title: id,
+    titleFallback: null,
+    displayTitle: id,
+    href: "#" + id,
+    projectId: "alpha",
+    status: "idle",
+    runtimeStatus: "idle",
+    parentThreadId: null,
+    isArchived: false,
+    isHidden: false,
+    isPinned: false,
+    isUnread: false,
+    hasPendingInteraction: false,
+    queuedWork: "none",
+    indicator: "none",
+    indicatorLabel: null,
+    parentNotifications: "auto",
+    lifecycleOwnerThreadId: null,
+    sourceThreadId: null,
+    sectionId: null,
+    originKind: null,
+    originPluginId: null,
+    providerId: "example",
+    activity: { workflows: 0, backgroundAgents: 0, backgroundCommands: 0, planMode: 0 },
+    pinnedAt: null,
+    pinSortKey: null,
+    archivedAt: null,
+    environment: null,
+    host: null,
+    experimental_workEnvironmentIds: [],
+    createdAt: 1,
+    updatedAt: 1,
+    latestAttentionAt: 0,
+    experimental_statusChangedAt: 0,
+    lastReadAt: null,
+    ...patch,
+  };
+}
+
+const projects = [
+  { id: "alpha", name: "Alpha", href: "#new", settingsHref: "#settings", isPersonal: false },
+];
+const threads = [
+  thread("Running", { runtimeStatus: "active", status: "active", updatedAt: 10 }),
+  thread("Reply", { isUnread: true, updatedAt: 7 }),
+  thread("Favorite", { isPinned: true, updatedAt: 9 }),
+  thread("Child", { parentThreadId: "Running" }),
+  thread("Hidden", { isHidden: true, isPinned: true }),
+  thread("Archived", { isArchived: true, isUnread: true }),
+];
+
+const app = await loadPluginApp(() => import("./app"));
+const unmounts: (() => void)[] = [];
+function mount(rows = threads) {
+  const onNavigate = vi.fn();
+  const pin = vi.fn(async () => {
+    throw new Error("offline");
+  });
+  const unpin = vi.fn(async () => {
+    throw new Error("offline");
+  });
+  const slot = renderSlot(
+    app.threadLists[0],
+    {
+      activeThreadId: "Running",
+      activeProjectId: "alpha",
+      onNavigate,
+      isCompactViewport: false,
+      experimental_scrollElement: document.createElement("div"),
+    },
+    {
+      pluginId: "sidebar",
+      sidebarThreads: { threads: rows, projects },
+      sdk: { threads: { pin, unpin } },
+    },
+  );
+  unmounts.push(() => slot.lifecycle.unmount());
+  return {
+    slot,
+    onNavigate,
+    pin,
+    unpin,
+    recent: within(slot.getByRole("region", { name: "Recent threads" })),
+  };
+}
+
+beforeEach(() => localStorage.clear());
+afterEach(() => {
+  while (unmounts.length) unmounts.pop()!();
+});
+
+it("orders by activity without promoting a rename and nests children in their own project", () => {
+  const data = buildList(
+    [
+      ...threads,
+      thread("Rename", { updatedAt: 100, experimental_statusChangedAt: 2 }),
+      thread("Orphan", { parentThreadId: "Hidden" }),
+      thread("Other", { projectId: "beta", parentThreadId: "Running" }),
+    ],
+    projects,
+  );
+  expect(data.sorted.map((t) => t.id)).toEqual([
+    "Running",
+    "Favorite",
+    "Reply",
+    "Rename",
+    "Child",
+    "Orphan",
+    "Other",
+  ]);
+  expect(data.groups[0].rows.map((r) => [r.thread.id, r.depth])).toEqual([
+    ["Running", 0],
+    ["Child", 1],
+    ["Favorite", 0],
+    ["Reply", 0],
+    ["Rename", 0],
+    ["Orphan", 0],
+  ]);
+  expect(data.groups[1].rows[0].depth).toBe(0);
+});
+
+it("keeps every thread exactly once even with cyclic parents", () => {
+  const data = buildList(
+    [thread("A", { parentThreadId: "B" }), thread("B", { parentThreadId: "A" })],
+    projects,
+  );
+  expect(data.groups[0].rows.map((r) => r.thread.id)).toEqual(["A", "B"]);
+});
+
+it("handles clock skew, elapsed time boundaries and malformed preferences", () => {
+  expect([-1, 0, 1, 59, 60, 1439, 1440].map((m) => elapsed(0, m * 60000))).toEqual([
+    "now",
+    "now",
+    "1m",
+    "59m",
+    "1h",
+    "23h",
+    "1d",
+  ]);
+  expect(preferences("{")).toEqual(preferences(null));
+  expect(preferences('{"limit":-1,"collapsed":[true,1,"a"]}')).toEqual({
+    recentOpen: true,
+    limit: 6,
+    collapsed: ["a"],
+  });
+});
+
+it("filters Recent across the full list and keeps just one shortcut per visible thread", () => {
+  const { slot, recent } = mount();
+  expect(recent.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
+    "#Running",
+    "#Favorite",
+    "#Reply",
+    "#Child",
+  ]);
+  for (const [filter, name] of [
+    ["Working", "Running"],
+    ["Unread", "Reply"],
+    ["Pinned", "Favorite"],
+  ]) {
+    const button = recent.getByRole("button", { name: filter + " (1)" });
+    fireEvent.click(button);
+    expect(recent.getAllByRole("link")).toHaveLength(1);
+    expect(recent.getByText(name)).toBeTruthy();
+    expect(slot.container.querySelectorAll("[data-sidebar-thread-shortcut-target]")).toHaveLength(4);
+  }
+  fireEvent.click(recent.getByTitle("Pinned"));
+  expect(recent.getAllByRole("link")).toHaveLength(4);
+});
+
+it("persists collapse and recent limit, expands longer projects, routes through bb", () => {
+  const many = Array.from({ length: 9 }, (_, i) => thread("T" + i, { isPinned: i === 8 }));
+  const { slot, recent } = mount(many);
+  fireEvent.click(slot.getByText("Show 3 more"));
+  fireEvent.click(slot.getByText("Alpha"));
+  fireEvent.click(slot.getByTitle("Sidebar settings"));
+  fireEvent.change(slot.getByRole("combobox"), { target: { value: "3" } });
+  expect(recent.getAllByRole("link")).toHaveLength(3);
+  unmounts.pop()!();
+  const next = mount(many);
+  expect(next.slot.queryAllByText("T0")).toHaveLength(1);
+  expect(next.recent.getAllByRole("link")).toHaveLength(3);
+  fireEvent.click(next.recent.getByTitle("Pinned"));
+  const link = next.recent.getByRole("link");
+  expect(link.getAttribute("href")).toBe("#T8");
+  fireEvent.click(link);
+  expect(next.onNavigate).toHaveBeenCalledOnce();
+});
+
+it("uses native pin actions, reports failures and leaves navigation alone", async () => {
+  const { slot, recent, pin, unpin, onNavigate } = mount();
+  fireEvent.click(recent.getByTitle("Unpin"));
+  expect((await slot.findByRole("alert")).textContent).toContain("Could not unpin");
+  expect(unpin).toHaveBeenCalledWith({ threadId: "Favorite" });
+  fireEvent.click(recent.getByLabelText("Pin Running"));
+  await slot.findByText(/Could not pin/);
+  expect(pin).toHaveBeenCalledWith({ threadId: "Running" });
+  expect(onNavigate).not.toHaveBeenCalled();
+});
+
+it("hands shortcuts and selection back to the project when Recent closes", () => {
+  const { slot, recent } = mount();
+  fireEvent.click(recent.getByText("Recent"));
+  expect(recent.queryAllByRole("link")).toHaveLength(0);
+  expect(slot.container.querySelector('[aria-current="page"]')?.getAttribute("href")).toBe("#Running");
+  expect(slot.container.querySelectorAll("[data-sidebar-thread-shortcut-target]")).toHaveLength(4);
+  fireEvent.click(slot.getByText("Alpha"));
+  expect(slot.container.querySelectorAll("[data-sidebar-thread-shortcut-target]")).toHaveLength(0);
+  fireEvent.click(recent.getByTitle("Unread"));
+  expect(recent.getByText("Reply")).toBeTruthy();
+});
+
+it("uses bb's working status for background activity and waiting hosts", () => {
+  const { working } = buildList(
+    [
+      thread("Background", {
+        activity: { workflows: 0, backgroundAgents: 0, backgroundCommands: 1, planMode: 0 },
+      }),
+      thread("Offline", { runtimeStatus: "waiting-for-host" }),
+      thread("Starting", { runtimeStatus: "provisioning" }),
+    ],
+    projects,
+  );
+  expect(working.map((t) => t.id)).toEqual(["Background", "Starting"]);
+});
