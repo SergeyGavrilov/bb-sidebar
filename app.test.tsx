@@ -197,6 +197,7 @@ it("handles clock skew, elapsed time boundaries and malformed preferences", () =
     recentOpen: true,
     focus: false,
     autoCollapse: false,
+    pulse: true,
     limit: 6,
     collapsed: ["a"],
   });
@@ -449,4 +450,27 @@ it("continues rounded connectors through nested siblings", () => {
     projects,
   ).groups[0].rows;
   expect(rows.map((r) => r.branches)).toEqual([[], [true], [true, false], [false]]);
+});
+
+it("can turn off all working indicators' pulsing and remembers the preference", () => {
+  const { slot } = mount();
+  fireEvent.click(slot.getByTitle("Sidebar settings"));
+  const setting = slot.getByLabelText("Pulse activity");
+  expect(setting.matches(":checked")).toBe(true);
+  fireEvent.click(setting);
+  unmounts.pop()!();
+  const next = mount();
+  fireEvent.click(next.slot.getByTitle("Sidebar settings"));
+  expect(next.slot.getByLabelText("Pulse activity").matches(":checked")).toBe(false);
+  expect(next.recent.getByRole("img", { name: "Working" })).toBeTruthy();
+});
+
+it("places a nested pin after its link and keeps parent pins at the start", () => {
+  const { slot } = mount();
+  const project = within(slot.getByRole("region", { name: "Alpha" }));
+  const link = project.getByText("Child").closest("a")!;
+  expect(link.nextElementSibling).toBe(project.getByLabelText("Pin Child"));
+  expect(project.getByText("Running").closest("a")?.previousElementSibling).toBe(
+    project.getByLabelText("Pin Running"),
+  );
 });

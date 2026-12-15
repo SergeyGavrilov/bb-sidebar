@@ -1,3 +1,4 @@
+import { createContext, useContext, useEffect, useRef } from "react";
 import { Pencil } from "lucide-react";
 import {
   experimental_ThreadStatusGlyph as StatusGlyph,
@@ -9,7 +10,7 @@ import {
 const signals = {
   input: ["Waiting for input", "bg-orange-500"],
   error: ["Failed", "bg-red-500"],
-  working: ["Working", "bg-blue-500 motion-safe:animate-pulse"],
+  working: ["Working", "bg-blue-500"],
   queued: ["Queued", "bg-violet-500"],
   unread: ["Unread", "bg-green-500"],
   draft: ["Draft", "text-muted-foreground"],
@@ -36,12 +37,39 @@ export function threadStatus(thread: Thread, draft: boolean, rowStatus?: PluginS
 
 export type RowStatus = ReturnType<typeof threadStatus>;
 
+export const PulseEnabled = createContext(true);
+
+export function WorkingDot() {
+  const pulse = useContext(PulseEnabled);
+  const dot = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!pulse) return;
+    // Change luminance only, without moving or scaling the indicator.
+    const animation = dot.current?.animate?.([{ opacity: 1 }, { opacity: 0.32 }], {
+      duration: 750,
+      direction: "alternate",
+      easing: "ease-in-out",
+      iterations: Infinity,
+    });
+    return () => animation?.cancel();
+  }, [pulse]);
+  return (
+    <span
+      aria-hidden
+      ref={dot}
+      className="inline-block size-[7px] shrink-0 rounded-full bg-blue-500 ring-2 ring-blue-500/20"
+    />
+  );
+}
+
 function Mark({ kind, count }: { kind: Signal; count?: number }) {
   const [name, style] = signals[kind];
   const label = count ? name + " (" + count + ")" : name;
   return (
     <span role="img" aria-label={label} title={label} className="inline-flex items-center">
-      {kind === "draft" ? (
+      {kind === "working" ? (
+        <WorkingDot />
+      ) : kind === "draft" ? (
         <Pencil size={11} className={style} />
       ) : (
         <span className={`size-[7px] rounded-full ${style}`} />

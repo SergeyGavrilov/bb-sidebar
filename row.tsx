@@ -15,14 +15,23 @@ import { Status, type RowStatus } from "./status";
 import { Preview, usePreview } from "./preview";
 
 function Branches({ branches }: { branches: boolean[] }) {
+  // Align the trunk under the parent's title, past the 16px star and 4px gap.
   return (
-    <span aria-hidden className="flex shrink-0 self-stretch text-foreground/20">
+    <span aria-hidden className="flex shrink-0 self-stretch pl-5 text-foreground/30">
       {branches.map((continues, i) => (
         <span key={i} className="relative w-[18px]">
-          {continues && <span className="absolute inset-y-0 left-2 border-l border-current" />}
-          {i === branches.length - 1 && (
-            <span className="absolute left-2 top-0 h-1/2 w-3 rounded-bl-lg border-b border-l border-current" />
-          )}
+          <svg
+            className="absolute inset-0 h-full w-full"
+            viewBox="0 0 18 30"
+            preserveAspectRatio="none"
+            fill="none"
+            stroke="currentColor"
+          >
+            {continues && <path d="M8.5 0V30" />}
+            {i === branches.length - 1 && (
+              <path d={continues ? "M8.5 10Q8.5 15 13.5 15H17" : "M8.5 0V10Q8.5 15 13.5 15H17"} />
+            )}
+          </svg>
         </span>
       ))}
     </span>
@@ -95,9 +104,22 @@ export function Row({
       setPending(false);
     }
   }
+  const nested = branches && branches.length > 0;
+  const pinButton = (
+    <button
+      type="button"
+      aria-label={pin + " " + title}
+      title={pin}
+      className={`inline-flex h-[22px] w-4 shrink-0 items-center justify-center rounded hover:bg-amber-500/10 hover:text-amber-500 ${thread.isPinned ? "text-amber-500" : compact ? "text-foreground/30" : "text-foreground/40 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100"}`}
+      disabled={pending}
+      onClick={togglePin}
+    >
+      <Icon name="star" filled={thread.isPinned} />
+    </button>
+  );
   return (
     <div className="flex items-center">
-      {branches && <Branches branches={branches} />}
+      {nested && <Branches branches={branches} />}
       <ContextMenu thread={thread} onOpenChange={menuChanged}>
         <div
           className={`group/row relative flex min-h-[30px] min-w-0 flex-1 items-center gap-1 rounded-md px-1.5 ${current ? "bg-foreground/[0.065]" : "hover:bg-foreground/[0.045]"}`}
@@ -109,16 +131,7 @@ export function Row({
             />
           )}
           {project !== undefined && <Badge name={project} appearance={appearance} />}
-          <button
-            type="button"
-            aria-label={pin + " " + title}
-            title={pin}
-            className={`inline-flex h-[22px] w-4 shrink-0 items-center justify-center rounded hover:bg-amber-500/10 hover:text-amber-500 ${thread.isPinned ? "text-amber-500" : compact ? "text-foreground/30" : "text-foreground/40 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100"}`}
-            disabled={pending}
-            onClick={togglePin}
-          >
-            <Icon name="star" filled={thread.isPinned} />
-          </button>
+          {!nested && pinButton}
           <a
             {...splitProps}
             href={thread.href}
@@ -159,6 +172,7 @@ export function Row({
               )
             )}
           </a>
+          {nested && pinButton}
           {!compact && (
             <div
               className={`shrink-0 items-center group-hover/row:flex group-focus-within/row:flex ${menuOpen ? "flex" : "hidden"}`}

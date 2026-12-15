@@ -10,7 +10,7 @@ import {
 import { Icon, colorNames, iconNames } from "./icons";
 import { Focus } from "lucide-react";
 import { Row } from "./row";
-import { ProjectStatus } from "./status";
+import { ProjectStatus, PulseEnabled, WorkingDot } from "./status";
 import { useChoices } from "./appearance";
 import { ProjectMenu } from "./project-menu";
 import { buildList, limits, preferences, type Filter, type Preferences } from "./model";
@@ -139,7 +139,7 @@ function Sidebar({
       </p>
     );
   }
-  return (
+  const content = (
     <div className="select-none py-1 text-[13px] leading-5 text-foreground">
       {status === "error" && (
         <p role="alert" className="p-2 text-xs text-destructive">
@@ -176,7 +176,9 @@ function Sidebar({
                 }}
                 className={`inline-flex min-h-[18px] items-center gap-[3px] rounded-full px-1 text-[11px] font-medium leading-none hover:ring-1 aria-pressed:ring-1 ${colors}`}
               >
-                {key === "pinned" ? (
+                {key === "working" && count > 0 ? (
+                  <WorkingDot />
+                ) : key === "pinned" ? (
                   <Icon name="star" size={11} filled />
                 ) : (
                   <span className={`size-1.5 rounded-full ${dot}`} />
@@ -229,6 +231,14 @@ function Sidebar({
                 type="checkbox"
                 checked={prefs.autoCollapse}
                 onChange={(event) => change({ autoCollapse: event.target.checked })}
+              />
+            </label>
+            <label className="mt-2 flex items-center justify-between gap-2">
+              Pulse activity
+              <input
+                type="checkbox"
+                checked={prefs.pulse}
+                onChange={(event) => change({ pulse: event.target.checked })}
               />
             </label>
             {!prefs.focus && (
@@ -337,6 +347,7 @@ function Sidebar({
       })}
     </div>
   );
+  return <PulseEnabled.Provider value={prefs.pulse}>{content}</PulseEnabled.Provider>;
 }
 
 export default definePluginApp((app) => {

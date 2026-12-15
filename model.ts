@@ -112,6 +112,7 @@ export interface Preferences {
   recentOpen: boolean;
   focus: boolean;
   autoCollapse: boolean;
+  pulse: boolean;
   limit: number;
   collapsed: string[];
 }
@@ -119,13 +120,21 @@ export interface Preferences {
 export const limits = [3, 6, 10, 20];
 
 export function preferences(raw: string | null): Preferences {
-  const defaults = { recentOpen: true, focus: false, autoCollapse: false, limit: 6, collapsed: [] };
+  const defaults = {
+    recentOpen: true,
+    focus: false,
+    autoCollapse: false,
+    pulse: true,
+    limit: 6,
+    collapsed: [],
+  };
   try {
     const value = JSON.parse(raw ?? "null");
     return {
       recentOpen: value?.recentOpen !== false,
       focus: value?.focus === true,
       autoCollapse: value?.autoCollapse === true,
+      pulse: value?.pulse !== false,
       limit: limits.includes(value?.limit) ? value.limit : defaults.limit,
       collapsed: Array.isArray(value?.collapsed)
         ? value.collapsed.filter((id: unknown) => typeof id === "string")

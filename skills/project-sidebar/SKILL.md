@@ -20,6 +20,10 @@ Hover over a title for 500 ms to preview the branch, model (or provider) and
 latest message excerpt. Hover or tab into a desktop row for pin, archive and
 the host menu. Compact clients use long-press for the menu.
 
+Working dots pulse in place, including the Recent counter and collapsed projects.
+Turn off Pulse activity in Recent settings for static dots. Nested rows show
+their pin button to the right of the title.
+
 Orange means input required, red means a failed turn or send, violet means
 queued work, and a pencil means a draft. Collapsed projects summarize these
 states along with working and unread indicators.
