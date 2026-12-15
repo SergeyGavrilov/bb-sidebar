@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { act, fireEvent, within } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
+import { duration, currentOperation } from "./activity";
 import type { PluginSidebarThread as Thread } from "@get-bb/plugin-sdk/app";
 import { buildList, elapsed, preferences } from "./model";
 
@@ -60,7 +61,51 @@ const threads = [
 
 const app = await loadPluginApp(() => import("./app"));
 const unmounts: (() => void)[] = [];
-function mount(rows = threads, compact = false) {
+function mount(rows = threads, compact = false, usage = 0) {
+  const scrollElement = document.createElement("div");
+  const context = vi.fn(async () => ({
+    usage: usage ? { usedTokens: usage, modelContextWindow: 100, estimated: false } : null,
+  }));
+  const started = Date.now() - 222000;
+  const list = vi.fn(async ({ threadId, limit }: { threadId: string; limit?: number | string }) => {
+    if (!usage) return [];
+    const base = {
+      threadId,
+      id: "evt",
+      createdAt: started,
+      seq: 4,
+      scope: { kind: "turn" as const, turnId: "turn" },
+    };
+    const providerThreadId = "provider";
+    if (limit === 1)
+      return threadId === "Running"
+        ? [{ ...base, type: "turn/started" as const, data: { providerThreadId } }]
+        : [
+            {
+              ...base,
+              type: "turn/completed" as const,
+              data: {
+                providerThreadId,
+                status: threadId === "Reply" ? ("completed" as const) : ("interrupted" as const),
+              },
+            },
+          ];
+    return [
+      {
+        ...base,
+        type: "item/started" as const,
+        data: {
+          providerThreadId,
+          item: {
+            type: "fileRead" as const,
+            id: "read",
+            path: "private.txt",
+            status: "pending" as const,
+          },
+        },
+      },
+    ];
+  });
   const experimental_headState = vi.fn(async () => ({
     activePromptMode: null,
     contextWindowUsage: null,
@@ -95,7 +140,7 @@ function mount(rows = threads, compact = false) {
       activeProjectId: "alpha",
       onNavigate,
       isCompactViewport: compact,
-      experimental_scrollElement: document.createElement("div"),
+      experimental_scrollElement: scrollElement,
     },
     {
       pluginId: "sidebar",
@@ -125,12 +170,15 @@ function mount(rows = threads, compact = false) {
           ],
         },
       },
-      sdk: { threads: { pin, unpin, experimental_headState } },
+      sdk: { threads: { pin, unpin, experimental_headState, context, events: { list } } },
     },
   );
   unmounts.push(() => slot.lifecycle.unmount());
   return {
     slot,
+    scrollElement,
+    context,
+    list,
     experimental_headState,
     onNavigate,
     pin,
@@ -139,7 +187,10 @@ function mount(rows = threads, compact = false) {
   };
 }
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
 afterEach(() => {
   while (unmounts.length) unmounts.pop()!();
 });
@@ -200,6 +251,8 @@ it("handles clock skew, elapsed time boundaries and malformed preferences", () =
     pulse: true,
     limit: 6,
     collapsed: ["a"],
+    pinnedProjects: [],
+    projectOrder: [],
   });
 });
 
@@ -264,7 +317,7 @@ it("hands shortcuts and selection back to the project when Recent closes", () =>
   expect(slot.container.querySelectorAll("[data-sidebar-thread-shortcut-target]")).toHaveLength(4);
   fireEvent.click(slot.getByText("Alpha"));
   expect(slot.container.querySelectorAll("[data-sidebar-thread-shortcut-target]")).toHaveLength(0);
-  fireEvent.click(recent.getByTitle("Unread"));
+  fireEvent.click(recent.getByRole("button", { name: "Unread (1)" }));
   expect(recent.getByText("Reply")).toBeTruthy();
 });
 
@@ -494,4 +547,164 @@ it("shares the pin slot with status marks in Recent and project trees, even for 
     }
     expect(list.getByLabelText("Unpin Idle").className).not.toContain("opacity-0");
   }
+});
+
+it("freezes positions but accepts fresh data and removes archived threads", () => {
+  const initial = buildList(threads, projects);
+  const next = [...threads, thread("New", { updatedAt: 55 })].map((t) =>
+    t.id === "Reply"
+      ? { ...t, updatedAt: 90, hasPendingInteraction: true }
+      : t.id === "Favorite"
+        ? { ...t, isArchived: true }
+        : t,
+  );
+  const frozen = buildList(
+    next,
+    projects,
+    undefined,
+    undefined,
+    initial.sorted.map((t) => t.id),
+  );
+  expect(frozen.sorted.map((t) => t.id)).toEqual(["Running", "Reply", "Child", "New"]);
+  expect(frozen.waiting.map((t) => t.id)).toEqual(["Reply"]);
+  expect(buildList(next, projects).sorted[0].id).toBe("Reply");
+});
+
+it("filters actual requests for input across projects and leaves queued sends out", () => {
+  const { recent } = mount([
+    ...threads,
+    thread("Pending", { projectId: "beta", hasPendingInteraction: true, status: "active" }),
+    thread("Queued", { queuedWork: "waiting" }),
+    thread("Archived ask", { hasPendingInteraction: true, isArchived: true }),
+  ]);
+  const filter = recent.getByRole("button", { name: "Waiting for input (1)" });
+  fireEvent.click(filter);
+  expect(recent.getByRole("link").getAttribute("href")).toBe("#Pending");
+  fireEvent.click(filter);
+  expect(recent.getAllByRole("link")).toHaveLength(6);
+});
+
+it("remembers scroll positions across filters, Focus and remounts", () => {
+  const { slot, scrollElement, recent } = mount();
+  const scroll = (top: number) => {
+    scrollElement.scrollTop = top;
+    fireEvent.scroll(scrollElement);
+  };
+  scroll(315);
+  fireEvent.click(recent.getByRole("button", { name: "Unread (1)" }));
+  expect(scrollElement.scrollTop).toBe(0);
+  scroll(12);
+  fireEvent.click(recent.getByRole("button", { name: "Unread (1)" }));
+  expect(scrollElement.scrollTop).toBe(315);
+  fireEvent.click(slot.getByTitle("Focus"));
+  scroll(48);
+  fireEvent.click(slot.getByTitle("Focus"));
+  expect(scrollElement.scrollTop).toBe(315);
+  scroll(328);
+  unmounts.pop()!();
+  expect(mount().scrollElement.scrollTop).toBe(328);
+});
+
+it("keeps local project pins and drag order separate from bb thread pins", () => {
+  const rows = [...threads, thread("B", { projectId: "beta" }), thread("C", { projectId: "gamma" })];
+  const { slot, pin } = mount(rows);
+  const order = () =>
+    Array.from(slot.container.querySelectorAll("section[aria-label]"))
+      .slice(1)
+      .map((s) => s.getAttribute("aria-label"));
+  const drag = (from: string, to: string) => {
+    const dataTransfer = { setData: vi.fn() };
+    const source = slot.getByText(from).closest("[draggable]")!;
+    const destination = slot.getByRole("region", { name: to });
+    fireEvent.dragStart(source, { dataTransfer });
+    fireEvent.dragOver(destination, { dataTransfer });
+    fireEvent.drop(destination, { dataTransfer });
+    fireEvent.dragEnd(source, { dataTransfer });
+  };
+  fireEvent.click(slot.getByLabelText("Pin project gamma"));
+  expect(order()).toEqual(["gamma", "Alpha", "beta"]);
+  drag("beta", "gamma");
+  expect(order()).toEqual(["gamma", "Alpha", "beta"]);
+  drag("beta", "Alpha");
+  expect(order()).toEqual(["gamma", "beta", "Alpha"]);
+  expect(pin).not.toHaveBeenCalled();
+  unmounts.pop()!();
+  const restored = mount(rows).slot;
+  expect(restored.getByLabelText("Unpin project gamma")).toBeTruthy();
+  expect(
+    restored
+      .getAllByRole("region")
+      .map((el) => el.getAttribute("aria-label"))
+      .slice(1),
+  ).toEqual(["gamma", "beta", "Alpha"]);
+  fireEvent.click(restored.getByTitle("Sidebar settings"));
+  fireEvent.click(restored.getByText("Reset project order"));
+  fireEvent.click(restored.getByLabelText("Unpin project gamma"));
+  expect(restored.getAllByRole("region")[1].getAttribute("aria-label")).toBe("Alpha");
+});
+
+it("shares context and turn reads, updates the timer and fetches operations only while needed", async () => {
+  vi.useFakeTimers();
+  try {
+    const { slot, recent, list, context, onNavigate } = mount(threads, false, 82);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(recent.getByText("3m 42s")).toBeTruthy();
+    expect(context).toHaveBeenCalledOnce();
+    expect(list).toHaveBeenCalledOnce();
+    expect(slot.getAllByRole("meter")).toHaveLength(2);
+    expect(recent.getByRole("meter").getAttribute("aria-valuenow")).toBe("82");
+    const link = recent.getByText("Running").closest("a")!;
+    fireEvent.mouseEnter(link);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    const preview = within(recent.getByRole("tooltip"));
+    expect(preview.getByText("Reading files")).toBeTruthy();
+    expect(preview.queryByText("private.txt")).toBeNull();
+    expect(preview.getByText("3m 43s")).toBeTruthy();
+    fireEvent.mouseLeave(link);
+    fireEvent.click(recent.getByLabelText("Activity"));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    const panel = within(slot.getByRole("dialog", { name: "Activity" }));
+    expect(panel.getByText("Reading files")).toBeTruthy();
+    expect(panel.getByText("Reply")).toBeTruthy();
+    expect(panel.queryByText("Favorite")).toBeNull();
+    fireEvent.click(panel.getByText("Running"));
+    expect(onNavigate).toHaveBeenCalledOnce();
+    expect(slot.queryByRole("dialog")).toBeNull();
+    const calls = list.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(21000));
+    expect(context).toHaveBeenCalledTimes(2);
+    expect(list).toHaveBeenCalledTimes(calls);
+    unmounts.pop()!();
+    await act(() => vi.advanceTimersByTimeAsync(21000));
+    expect(context).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([0, 70])("hides the meter for missing usage or usage at the threshold (%d)", async (usage) => {
+  const { slot } = mount(threads, false, usage);
+  await act(async () => {});
+  expect(slot.queryByRole("meter")).toBeNull();
+});
+
+it("ignores finished operations, respects turn boundaries and handles long runs", () => {
+  const read = {
+    id: "read",
+    threadId: "Running",
+    seq: 1,
+    scope: { kind: "turn" as const, turnId: "turn" },
+    createdAt: 100,
+    type: "item/started" as const,
+    data: {
+      providerThreadId: "p",
+      item: { type: "fileRead" as const, id: "item", path: "file", status: "pending" as const },
+    },
+  };
+  expect(currentOperation([read])).toBe("Reading files");
+  expect(currentOperation([{ ...read, type: "item/completed" }, read])).toBe("Working");
+  expect(
+    currentOperation([{ ...read, type: "turn/started", data: { providerThreadId: "p" } }, read]),
+  ).toBe("Working");
+  expect([-200, 12000, 3600000, 7380000].map(duration)).toEqual(["0s", "12s", "1h 0m", "2h 3m"]);
 });

@@ -8,12 +8,14 @@ import {
   type PluginThreadListProps,
 } from "@get-bb/plugin-sdk/app";
 import { Icon, colorNames, iconNames } from "./icons";
-import { Focus } from "lucide-react";
+import { Activity, Focus, Pin } from "lucide-react";
+import { ActivityPanel } from "./activity";
+import { useSidebarScroll, useProjectDrag, ProjectRows } from "./navigation";
 import { Row } from "./row";
 import { ProjectStatus, PulseEnabled, WorkingDot } from "./status";
 import { useChoices } from "./appearance";
 import { ProjectMenu } from "./project-menu";
-import { buildList, limits, preferences, type Filter, type Preferences } from "./model";
+import { buildList, orderProjects, limits, preferences, type Filter, type Preferences } from "./model";
 
 const chips = [
   [
@@ -21,6 +23,12 @@ const chips = [
     "Working",
     "bg-blue-500/10 text-[color-mix(in_oklab,var(--foreground)_42%,var(--color-blue-500))]",
     "bg-blue-500",
+  ],
+  [
+    "waiting",
+    "Waiting for input",
+    "bg-orange-500/10 text-[color-mix(in_oklab,var(--foreground)_42%,var(--color-orange-500))]",
+    "bg-orange-500",
   ],
   [
     "unread",
@@ -65,13 +73,20 @@ function Sidebar({
   activeProjectId,
   onNavigate,
   isCompactViewport,
+  experimental_scrollElement: scrollElement,
 }: PluginThreadListProps) {
   const { status, threads, projects } = experimental_useSidebarThreads();
   const rowStatuses = useSidebarThreadRowStatuses();
   const drafts = useSidebarThreadDraftIds(threads);
+  const [frozen, setFrozen] = useState<string[]>();
+  useEffect(() => {
+    const release = () => setFrozen(undefined);
+    window.addEventListener("blur", release);
+    return () => window.removeEventListener("blur", release);
+  }, []);
   const list = useMemo(
-    () => buildList(threads, projects, rowStatuses, drafts),
-    [threads, projects, rowStatuses, drafts],
+    () => buildList(threads, projects, rowStatuses, drafts, frozen),
+    [threads, projects, rowStatuses, drafts, frozen],
   );
   const projectIds = useMemo(
     () => Array.from(new Set([...list.projectById.keys(), ...list.groups.map((group) => group.id)])),
@@ -87,6 +102,10 @@ function Sidebar({
   }
   const { prefs, change } = usePreferences();
   const [filter, setFilter] = useState<Filter | null>(null);
+  const [activityAnchor, setActivityAnchor] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (filter === "waiting" && !list.waiting.length) setFilter(null);
+  }, [filter, list.waiting.length]);
   const [settings, setSettings] = useState(false);
   const [projectLimits, setProjectLimits] = useState(new Map<string, number>());
   const [error, setError] = useState("");
@@ -100,13 +119,27 @@ function Sidebar({
     activeProjectId ?? list.sorted.find((t) => t.id === activeThreadId)?.projectId ?? null;
   const [expandedProject, setExpandedProject] = useState(currentProject);
   const [focusCollapsed, setFocusCollapsed] = useState(false);
-  useEffect(() => {
-    setFocusCollapsed(false);
-  }, [currentProject, prefs.focus]);
-  useEffect(() => {
+  const view = JSON.stringify([currentProject, prefs.focus, prefs.autoCollapse]);
+  const [previousView, setPreviousView] = useState(view);
+  // Restore scroll against the destination tree, not the one being left.
+  if (previousView !== view) {
     setExpandedProject(currentProject);
-  }, [currentProject, prefs.autoCollapse]);
-  const groups = prefs.focus ? list.groups.filter((group) => group.id === currentProject) : list.groups;
+    setFocusCollapsed(false);
+    setPreviousView(view);
+  }
+  const groups = prefs.focus
+    ? list.groups.filter((group) => group.id === currentProject)
+    : orderProjects(list.groups, prefs);
+  const drag = useProjectDrag(
+    groups.map((g) => g.id),
+    prefs,
+    change,
+  );
+  useSidebarScroll(
+    scrollElement,
+    view + ":" + (filter ?? "all"),
+    status === "ready" || list.sorted.length > 0,
+  );
   const recent = !prefs.recentOpen
     ? []
     : filter
@@ -114,6 +147,9 @@ function Sidebar({
       : prefs.focus
         ? list.important
         : list.sorted.slice(0, prefs.limit);
+  const visibleChips = chips.filter(
+    ([key]) => list[key].length || (key === filter && key !== "waiting"),
+  );
   const recentIds = new Set(recent.map((t) => t.id));
   const common = { now, onNavigate, onError: setError, compact: isCompactViewport };
   const collapsed = new Set(prefs.collapsed);
@@ -140,7 +176,13 @@ function Sidebar({
     );
   }
   const content = (
-    <div className="select-none py-1 text-[13px] leading-5 text-foreground">
+    <div
+      className="select-none py-1 text-[13px] leading-5 text-foreground"
+      onMouseEnter={() => {
+        if (!isCompactViewport) setFrozen(list.sorted.map((t) => t.id));
+      }}
+      onMouseLeave={() => setFrozen(undefined)}
+    >
       {status === "error" && (
         <p role="alert" className="p-2 text-xs text-destructive">
           Could not refresh threads.
@@ -151,19 +193,22 @@ function Sidebar({
           <span role="alert">{error}</span> Dismiss
         </button>
       )}
-      <section aria-label="Recent threads" className="border-b border-border px-2 pb-2">
+      <section aria-label="Recent threads" className="@container border-b border-border px-2 pb-2">
         <div className="flex min-h-8 flex-wrap items-center gap-0.5 px-1">
           <button
             className="mr-0.5 flex items-center gap-1 rounded py-1 text-xs font-medium text-foreground/80 hover:text-foreground"
+            aria-label="Recent"
+            title="Recent"
             aria-expanded={prefs.recentOpen}
             onClick={() => change({ recentOpen: !prefs.recentOpen })}
           >
             <Icon name={prefs.recentOpen ? "down" : "right"} size={13} />
-            Recent
+            <span className={visibleChips.length >= 4 ? "@max-[235px]:hidden" : "@max-[205px]:hidden"}>
+              Recent
+            </span>
           </button>
-          {chips.map(([key, label, colors, dot]) => {
+          {visibleChips.map(([key, label, colors, dot]) => {
             const count = list[key].length;
-            if (!count && key !== filter) return null;
             return (
               <button
                 key={key}
@@ -188,6 +233,25 @@ function Sidebar({
             );
           })}
           <div className="ml-auto flex items-center">
+            <button
+              title="Activity"
+              aria-label="Activity"
+              aria-haspopup="dialog"
+              aria-expanded={!!activityAnchor}
+              className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-foreground/5 aria-expanded:bg-foreground/5"
+              onClick={(e) => setActivityAnchor(activityAnchor ? null : e.currentTarget)}
+            >
+              <Activity size={15} />
+            </button>
+            {activityAnchor && (
+              <ActivityPanel
+                anchor={activityAnchor}
+                list={list}
+                close={() => setActivityAnchor(null)}
+                onNavigate={onNavigate}
+                now={now}
+              />
+            )}
             <button
               title="Focus"
               aria-label="Focus"
@@ -241,6 +305,11 @@ function Sidebar({
                 onChange={(event) => change({ pulse: event.target.checked })}
               />
             </label>
+            {!!prefs.projectOrder.length && (
+              <button className="mt-2 hover:underline" onClick={() => change({ projectOrder: [] })}>
+                Reset project order
+              </button>
+            )}
             {!prefs.focus && (
               <div className="mt-2 flex justify-between">
                 <button
@@ -293,9 +362,14 @@ function Sidebar({
             : -1;
         const limit = Math.max(projectLimits.get(id) ?? 6, currentIndex + 1);
         const remaining = rows.length - limit;
+        const pinned = prefs.pinnedProjects.includes(id);
+        const pinTitle = (pinned ? "Unpin project " : "Pin project ") + name;
         return (
-          <section key={id} aria-label={name} className="mt-2 px-2">
-            <div className="group flex min-h-8 items-center rounded-md px-2 hover:bg-foreground/[0.045]">
+          <section key={id} {...drag.destination(id)} aria-label={name} className="mt-2 px-2">
+            <div
+              {...drag.draggable(id)}
+              className="group flex min-h-8 items-center rounded-md px-2 hover:bg-foreground/[0.045]"
+            >
               <ProjectMenu
                 open={open}
                 name={name}
@@ -305,6 +379,22 @@ function Sidebar({
                 chooseColor={(value) => colors.choose(id, value)}
               />
               {!open && <ProjectStatus rows={rows} statuses={list.statuses} />}
+              <button
+                type="button"
+                aria-label={pinTitle}
+                title={pinTitle}
+                aria-pressed={pinned}
+                className={`shrink-0 rounded p-1 text-muted-foreground hover:bg-foreground/10 ${pinned || isCompactViewport ? "" : "opacity-0 group-hover:opacity-100 focus:opacity-100"}`}
+                onClick={() =>
+                  change({
+                    pinnedProjects: pinned
+                      ? prefs.pinnedProjects.filter((key) => key !== id)
+                      : [...prefs.pinnedProjects, id],
+                  })
+                }
+              >
+                {pinned ? <Pin size={13} fill="currentColor" /> : <Pin size={13} />}
+              </button>
               {href && (
                 <a
                   className="rounded p-1 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-foreground/10"
@@ -317,31 +407,33 @@ function Sidebar({
                 </a>
               )}
             </div>
-            {open &&
-              rows
-                .slice(0, limit)
-                .map(({ thread, branches }) => (
-                  <Row
-                    key={thread.id}
-                    {...common}
-                    thread={thread}
-                    branches={branches}
-                    appearance={appearance(id)}
-                    status={list.statuses.get(thread.id)!}
-                    current={activeThreadId === thread.id && !recentIds.has(thread.id)}
-                    shortcutTarget={!recentIds.has(thread.id)}
-                  />
-                ))}
-            {open && (remaining > 0 || limit > Math.max(6, currentIndex + 1)) && (
-              <button
-                className={moreClass}
-                onClick={() => {
-                  setProjectLimits(new Map(projectLimits).set(id, remaining > 0 ? limit + 30 : 6));
-                }}
-              >
-                {remaining > 0 ? `Show ${Math.min(remaining, 30)} more` : "Show less"}
-              </button>
-            )}
+            <ProjectRows open={open} view={view}>
+              {open &&
+                rows
+                  .slice(0, limit)
+                  .map(({ thread, branches }) => (
+                    <Row
+                      key={thread.id}
+                      {...common}
+                      thread={thread}
+                      branches={branches}
+                      appearance={appearance(id)}
+                      status={list.statuses.get(thread.id)!}
+                      current={activeThreadId === thread.id && !recentIds.has(thread.id)}
+                      shortcutTarget={!recentIds.has(thread.id)}
+                    />
+                  ))}
+              {(remaining > 0 || limit > Math.max(6, currentIndex + 1)) && (
+                <button
+                  className={moreClass}
+                  onClick={() => {
+                    setProjectLimits(new Map(projectLimits).set(id, remaining > 0 ? limit + 30 : 6));
+                  }}
+                >
+                  {remaining > 0 ? `Show ${Math.min(remaining, 30)} more` : "Show less"}
+                </button>
+              )}
+            </ProjectRows>
           </section>
         );
       })}

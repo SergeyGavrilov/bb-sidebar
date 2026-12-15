@@ -8,9 +8,22 @@ Select Project Sidebar in Settings → Appearance or run
 To return to bb's bundled list, select Thread list or set the value to `thread-list/thread-list`.
 
 The controls beside Recent filter all visible, unarchived threads. Blue shows working
-threads, green shows unread threads, and the star shows bb pins. Click the selected
+threads, orange shows requests for input or approval, green shows unread
+threads, and the star shows bb pins. Click the selected
 counter again to clear the filter. Clicking a row's star changes the thread's pin
 in bb. Right-click a thread for bb's actions.
+
+The Activity waveform opens a panel of waiting threads, active agents and up
+to three recently completed turns. Click a row to navigate. Active rows show
+elapsed time. The panel and preview show the current operation if available.
+A thin context meter appears above 70% usage and turns orange at 90%.
+
+Hovering freezes automatic sorting while statuses continue to update. Scroll
+positions are saved per project, mode and filter for the window session.
+Pin projects with the pushpin in the header. Drag a header above or below
+another in the same pinned or unpinned group. Reset project order in Recent
+settings restores activity sorting and preserves pins. Project pins and
+ordering stay local and are independent of bb thread pins.
 
 Focus beside Recent shows working, unread, pinned and input-blocked threads
 across projects and the current project's tree. Auto-collapse projects in

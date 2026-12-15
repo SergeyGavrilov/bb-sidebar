@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Operation, RunDetails } from "./activity";
+import { WorkingDot } from "./status";
 import { Bot, GitBranch } from "lucide-react";
 import {
   experimental_useConversationOutline as useOutline,
@@ -23,10 +25,12 @@ export function usePreview() {
 
 export function Preview({
   thread,
+  working,
   anchor,
   close,
 }: {
   thread: Thread;
+  working: boolean;
   anchor: HTMLElement;
   close: () => void;
 }) {
@@ -114,6 +118,14 @@ export function Preview({
         <div className="flex items-center gap-1.5 text-muted-foreground">
           <GitBranch size={13} className="shrink-0" />
           <span className="truncate">{branch}</span>
+        </div>
+      )}
+      {working && (
+        <div className="mt-1 flex items-center gap-1.5">
+          <WorkingDot small />
+          <Operation id={thread.id} />
+          <span className="ml-auto" />
+          <RunDetails thread={thread} />
         </div>
       )}
       {last && (

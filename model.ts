@@ -5,7 +5,7 @@ import type {
   PluginSidebarThreadRowStatus,
 } from "@get-bb/plugin-sdk/app";
 
-export type Filter = "working" | "unread" | "pinned";
+export type Filter = "working" | "waiting" | "unread" | "pinned";
 
 export function activityTime(t: Thread) {
   return Math.max(t.experimental_statusChangedAt || t.updatedAt, t.latestAttentionAt, t.createdAt);
@@ -65,10 +65,16 @@ export function buildList(
   projects: readonly Project[],
   rowStatuses?: ReadonlyMap<string, PluginSidebarThreadRowStatus>,
   drafts?: ReadonlySet<string>,
+  frozen?: readonly string[],
 ) {
+  const rank = new Map(frozen?.map((id, i) => [id, i]));
   const sorted = threads
     .filter((t) => !t.isHidden && !t.isArchived)
-    .sort((a, b) => activityTime(b) - activityTime(a));
+    .sort(
+      (a, b) =>
+        (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size) ||
+        activityTime(b) - activityTime(a),
+    );
   const projectById = new Map(projects.map((p) => [p.id, p]));
   const grouped = new Map<string, Thread[]>();
   for (const t of sorted) {
@@ -103,6 +109,7 @@ export function buildList(
     projectById,
     groups,
     working,
+    waiting: sorted.filter((t) => t.hasPendingInteraction),
     unread: sorted.filter((t) => t.isUnread),
     pinned: sorted.filter((t) => t.isPinned),
   };
@@ -115,6 +122,8 @@ export interface Preferences {
   pulse: boolean;
   limit: number;
   collapsed: string[];
+  projectOrder: string[];
+  pinnedProjects: string[];
 }
 
 export const limits = [3, 6, 10, 20];
@@ -127,7 +136,14 @@ export function preferences(raw: string | null): Preferences {
     pulse: true,
     limit: 6,
     collapsed: [],
+    projectOrder: [],
+    pinnedProjects: [],
   };
+  function ids(raw: unknown): string[] {
+    return Array.isArray(raw)
+      ? [...new Set(raw.filter((v): v is string => typeof v === "string" && !!v))]
+      : [];
+  }
   try {
     const value = JSON.parse(raw ?? "null");
     return {
@@ -136,11 +152,29 @@ export function preferences(raw: string | null): Preferences {
       autoCollapse: value?.autoCollapse === true,
       pulse: value?.pulse !== false,
       limit: limits.includes(value?.limit) ? value.limit : defaults.limit,
-      collapsed: Array.isArray(value?.collapsed)
-        ? value.collapsed.filter((id: unknown) => typeof id === "string")
-        : [],
+      collapsed: ids(value?.collapsed),
+      projectOrder: ids(value?.projectOrder),
+      pinnedProjects: ids(value?.pinnedProjects),
     };
   } catch {
     return defaults;
   }
+}
+
+export function orderProjects<T extends { id: string }>(groups: T[], prefs: Preferences) {
+  const pins = new Set(prefs.pinnedProjects);
+  const rank = new Map(prefs.projectOrder.map((id, i) => [id, i]));
+  return [...groups].sort(
+    (a, b) =>
+      Number(pins.has(b.id)) - Number(pins.has(a.id)) ||
+      (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size),
+  );
+}
+
+export function moveProject(ordered: string[], from: string, to: string, after: boolean) {
+  const next = ordered.filter((id) => id !== from);
+  const index = next.indexOf(to);
+  if (index < 0 || !ordered.includes(from)) return ordered;
+  next.splice(index + Number(after), 0, from);
+  return next;
 }

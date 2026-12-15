@@ -10,6 +10,7 @@ import {
   type PluginSidebarThread as Thread,
 } from "@get-bb/plugin-sdk/app";
 import { Badge, Icon, backgrounds, type Appearance } from "./icons";
+import { RunDetails } from "./activity";
 import { activityTime, elapsed } from "./model";
 import { Status, type RowStatus } from "./status";
 import { Preview, usePreview } from "./preview";
@@ -82,6 +83,7 @@ export function Row({
   const statusId = useId();
   const title = thread.displayTitle;
   const time = activityTime(thread);
+  const working = status.flags.includes("working");
   const pin = thread.isPinned ? "Unpin" : "Pin";
   async function togglePin() {
     setPending(true);
@@ -171,13 +173,15 @@ export function Row({
             onClick={(event) => {
               if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onNavigate();
             }}
-            className="flex min-h-[30px] min-w-0 flex-1 items-center gap-1.5 rounded text-inherit no-underline"
+            className="relative flex min-h-[30px] min-w-0 flex-1 items-center gap-1.5 rounded text-inherit no-underline"
           >
             <span className={`flex-1 truncate ${thread.isUnread || current ? "font-medium" : ""}`}>
               {title}
             </span>
             {shortcut && shortcutTarget ? (
               <kbd className="text-xs">{shortcut.label}</kbd>
+            ) : working ? (
+              <RunDetails thread={thread} bar />
             ) : (
               project !== undefined &&
               !menuOpen && (
@@ -221,7 +225,9 @@ export function Row({
             </div>
           )}
           {nested && pinSlot}
-          {preview.anchor && <Preview thread={thread} anchor={preview.anchor} close={preview.close} />}
+          {preview.anchor && (
+            <Preview working={working} thread={thread} anchor={preview.anchor} close={preview.close} />
+          )}
         </div>
       </ContextMenu>
     </div>
