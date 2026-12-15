@@ -173,7 +173,7 @@ export function Badge({
       title={name}
       data-icon={icon}
       data-color={color}
-      className={`inline-flex shrink-0 items-center justify-center shadow-sm ${large ? "size-8 rounded-lg" : "size-[17px] rounded-[5px]"} ${backgrounds[color]}`}
+      className={`inline-flex shrink-0 items-center justify-center ${large ? "size-8 rounded-lg" : "size-[17px] rounded-[5px]"} ${backgrounds[color]}`}
     >
       <SymbolIcon name={icon} size={large ? 19 : 11} />
     </span>
