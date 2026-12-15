@@ -1,7 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   definePluginApp,
-  experimental_usePluginId,
   experimental_useSidebarThreads,
   useSidebarThreadRowStatuses,
   useSidebarThreadDraftIds,
@@ -13,17 +12,9 @@ import { ActivityPanel } from "./activity";
 import { useSidebarScroll, useProjectDrag, ProjectRows, useWorktreeCollapse } from "./navigation";
 import { newThreadAction, Row, WorktreeHeader } from "./row";
 import { ProjectStatus, PulseEnabled, WorkingDot } from "./status";
-import { useChoices } from "./appearance";
+import { usePreferences } from "./sync";
 import { ProjectMenu } from "./project-menu";
-import {
-  visibleRows,
-  buildList,
-  orderProjects,
-  limits,
-  preferences,
-  type Filter,
-  type Preferences,
-} from "./model";
+import { visibleRows, buildList, orderProjects, limits, type Filter } from "./model";
 
 const chips = [
   [
@@ -52,27 +43,6 @@ const chips = [
   ],
 ] as const;
 
-function usePreferences() {
-  const key = experimental_usePluginId() + ":preferences:v1";
-  const [prefs, setPrefs] = useState(() => {
-    try {
-      return preferences(localStorage.getItem(key));
-    } catch {
-      return preferences(null);
-    }
-  });
-  function change(patch: Partial<Preferences>) {
-    const next = { ...prefs, ...patch };
-    setPrefs(next);
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-    } catch {
-      /* Still usable when storage is disabled. */
-    }
-  }
-  return { prefs, change };
-}
-
 const moreClass =
   "ml-8 rounded px-1 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-foreground/5";
 
@@ -92,21 +62,25 @@ function Sidebar({
     window.addEventListener("blur", release);
     return () => window.removeEventListener("blur", release);
   }, []);
-  const { prefs, change } = usePreferences();
+  const projectIds = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...projects.map((p) => p.id),
+          ...threads.filter((t) => !t.isHidden && !t.isArchived).map((t) => t.projectId),
+        ]),
+      ).sort(),
+    [projects, threads],
+  );
+  const { prefs, change, icons, colors, choose, offline } = usePreferences(projectIds);
   const list = useMemo(
     () => buildList(threads, projects, rowStatuses, drafts, frozen, prefs.groupByWorktree),
     [threads, projects, rowStatuses, drafts, frozen, prefs.groupByWorktree],
   );
-  const projectIds = useMemo(
-    () => Array.from(new Set([...list.projectById.keys(), ...list.groups.map((group) => group.id)])),
-    [list],
-  );
-  const icons = useChoices(projectIds, "icons", iconNames);
-  const colors = useChoices(projectIds, "colors", colorNames);
   function appearance(id: string) {
     return {
-      icon: icons.choices.get(id)?.value ?? iconNames[0],
-      color: colors.choices.get(id)?.value ?? colorNames[0],
+      icon: icons.get(id)?.value ?? iconNames[0],
+      color: colors.get(id)?.value ?? colorNames[0],
     };
   }
   const [filter, setFilter] = useState<Filter | null>(null);
@@ -290,6 +264,11 @@ function Sidebar({
         </div>
         {settings && (
           <div className="mb-1 rounded-md bg-foreground/5 p-2 text-xs">
+            {offline && (
+              <p role="status" className="mb-2 text-muted-foreground">
+                Sync unavailable. Retrying…
+              </p>
+            )}
             <label className="flex items-center justify-between">
               Recent threads
               <select
@@ -403,8 +382,8 @@ function Sidebar({
                 name={name}
                 toggle={() => toggleProject(id)}
                 appearance={appearance(id)}
-                chooseIcon={(value) => icons.choose(id, value)}
-                chooseColor={(value) => colors.choose(id, value)}
+                chooseIcon={(value) => choose("icons", id, value)}
+                chooseColor={(value) => choose("colors", id, value)}
               />
               {!open && <ProjectStatus rows={rows} statuses={list.statuses} />}
               <button

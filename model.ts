@@ -1,3 +1,5 @@
+import { limits } from "./catalog";
+import { defaults as sharedDefaults } from "./shared";
 import { threadStatus } from "./status";
 import type {
   PluginSidebarThread as Thread,
@@ -229,20 +231,14 @@ export interface Preferences {
   pinnedProjects: string[];
 }
 
-export const limits = [3, 6, 10, 20];
+export { limits };
 
 export function preferences(raw: string | null): Preferences {
   const defaults = {
-    recentOpen: true,
+    ...sharedDefaults,
     focus: false,
-    autoCollapse: false,
-    pulse: true,
-    groupByWorktree: false,
     collapsedWorktrees: [],
-    limit: 6,
     collapsed: [],
-    projectOrder: [],
-    pinnedProjects: [],
   };
   function ids(raw: unknown): string[] {
     return Array.isArray(raw)

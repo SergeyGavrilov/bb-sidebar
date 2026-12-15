@@ -23,7 +23,7 @@ positions are saved per project, mode and filter for the window session.
 Pin projects with the pushpin in the header. Drag a header above or below
 another in the same pinned or unpinned group. Reset project order in Recent
 settings restores activity sorting and preserves pins. Project pins and
-ordering stay local and are independent of bb thread pins.
+ordering are independent of bb thread pins.
 
 Enable Group by worktree in Recent settings to group two or more siblings
 sharing a git worktree inside each project. This is off by default. Recent
@@ -52,10 +52,14 @@ queued work, and a pencil means a draft. Collapsed projects summarize these
 states along with working and unread indicators.
 
 Click the project icon or right-click its name to edit the icon and background
-independently. Random returns that field to automatic selection. The sidebar
-remembers each choice locally. Manual choices take priority. Automatic choices
+independently. Random returns that field to automatic selection. Manual choices take priority. Automatic choices
 use free options before reusing a symbol or color.
 
 The sliders beside Recent set its length and expand or collapse all projects.
-These choices stay in local storage on this client. The plugin has no server
-settings or custom commands. Navigation, search, and the footer belong to bb.
+On the same bb server, each user shares icons, backgrounds, pins, project
+order, Recent length and visibility, pulse, auto-collapse and Group by worktree
+across desktop and Remote. Existing Mac preferences take priority once on
+upgrade. Later changes sync from either device. Focus, collapsed projects
+and collapsed worktrees stay local. Offline changes retry on reconnect.
+Use `bb plugin rpc call sidebar syncStatus` to check the import source and
+counts without reading project names. Navigation, search, and the footer belong to bb.

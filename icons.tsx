@@ -55,6 +55,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { backgrounds, iconNames } from "./catalog";
+export { backgrounds, iconNames, colorNames } from "./catalog";
+
 const symbols: Record<string, LucideIcon> = {
   Layers,
   Zap,
@@ -104,29 +107,7 @@ const symbols: Record<string, LucideIcon> = {
   Car,
   Coffee,
   Chart: ChartColumn,
-};
-
-export const backgrounds: Record<string, string> = {
-  Rose: "bg-rose-600 text-white",
-  Red: "bg-red-500 text-black",
-  Orange: "bg-orange-400 text-black",
-  Amber: "bg-amber-400 text-black",
-  Yellow: "bg-yellow-300 text-black",
-  Lime: "bg-lime-400 text-black",
-  Green: "bg-green-600 text-white",
-  Emerald: "bg-emerald-400 text-black",
-  Teal: "bg-teal-700 text-white",
-  Cyan: "bg-cyan-400 text-black",
-  Blue: "bg-blue-600 text-white",
-  Indigo: "bg-indigo-600 text-white",
-  Violet: "bg-violet-500 text-white",
-  Purple: "bg-purple-700 text-white",
-  Pink: "bg-pink-400 text-black",
-  Slate: "bg-slate-600 text-white",
-};
-
-export const iconNames = Object.keys(symbols);
-export const colorNames = Object.keys(backgrounds);
+} satisfies Record<(typeof iconNames)[number], LucideIcon>;
 
 const controls = {
   star: Star,

@@ -61,7 +61,13 @@ const threads = [
 
 const app = await loadPluginApp(() => import("./app"));
 const unmounts: (() => void)[] = [];
-function mount(rows = threads, compact = false, usage = 0, activeThreadId: string | null = "Running") {
+function mount(
+  rows = threads,
+  compact = false,
+  usage = 0,
+  activeThreadId: string | null = "Running",
+  sync: (input: unknown) => Promise<unknown> = () => new Promise(() => {}),
+) {
   const scrollElement = document.createElement("div");
   const context = vi.fn(async () => ({
     usage: usage ? { usedTokens: usage, modelContextWindow: 100, estimated: false } : null,
@@ -144,6 +150,7 @@ function mount(rows = threads, compact = false, usage = 0, activeThreadId: strin
     },
     {
       pluginId: "sidebar",
+      rpc: { sync },
       sidebarThreads: { threads: rows, projects },
       sidebarDraftThreadIds: ["Draft"],
       conversationOutlines: {
@@ -183,7 +190,7 @@ function mount(rows = threads, compact = false, usage = 0, activeThreadId: strin
     onNavigate,
     pin,
     unpin,
-    recent: within(slot.getByRole("region", { name: "Recent threads" })),
+    recent: within(within(slot.container).getByRole("region", { name: "Recent threads" })),
   };
 }
 
@@ -936,4 +943,82 @@ it("uses the nested worktree when the parent is in another environment", () => {
       options: { projectId: "alpha", environmentId: "inner-env", focusPrompt: true },
     },
   ]);
+});
+
+it("syncs Mac and Remote in both directions while keeping collapsed projects and Focus local", async () => {
+  const { createFakePluginHost } = await import("@get-bb/plugin-sdk/testing");
+  const { default: sidebar } = await import("./server");
+  const { bb, harness } = createFakePluginHost({ pluginId: "sidebar" });
+  sidebar(bb);
+  const sync = vi.fn((input: unknown) => harness.behavior.callRpc("sync", input));
+  async function client(platform: string, icon: string, focus: boolean) {
+    localStorage.clear();
+    const os = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+    localStorage.setItem(
+      "sidebar:appearance:v1:icons",
+      JSON.stringify({ alpha: { value: icon, manual: true } }),
+    );
+    localStorage.setItem(
+      "sidebar:preferences:v1",
+      JSON.stringify({ focus, collapsed: focus ? [] : ["alpha"], groupByWorktree: focus }),
+    );
+    const result = mount(threads, false, 0, "Running", sync);
+    os.mockRestore();
+    await act(async () => {});
+    return result;
+  }
+
+  const pc = await client("Win32", "Wallet", false);
+  const mac = await client("MacIntel", "Rocket", true);
+  expect(sync.mock.calls[1][0]).toMatchObject({ seed: { mac: true } });
+  await pc.slot.behavior.emitRealtime("preferences", null);
+  expect(pc.recent.getAllByTitle("Alpha")[0].dataset.icon).toBe("Rocket");
+  expect(
+    within(pc.slot.container).getByText("Alpha").closest("button")?.getAttribute("aria-expanded"),
+  ).toBe("false");
+  expect(within(pc.slot.container).getByTitle("Focus").getAttribute("aria-pressed")).toBe("false");
+  expect(within(mac.slot.container).getByTitle("Focus").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(within(pc.slot.container).getByTitle("Sidebar settings"));
+  expect(within(pc.slot.container).getByLabelText("Group by worktree").matches(":checked")).toBe(true);
+  fireEvent.contextMenu(within(pc.slot.container).getByText("Alpha"));
+  await act(async () => {
+    fireEvent.click(within(pc.slot.container).getByTitle("Teal"));
+    fireEvent.click(within(pc.slot.container).getByTitle("Bot"));
+  });
+  await mac.slot.behavior.emitRealtime("preferences", null);
+  expect(mac.recent.getAllByTitle("Alpha")[0].dataset).toMatchObject({ icon: "Bot", color: "Teal" });
+  expect(sync.mock.calls.length).toBeLessThan(9);
+});
+
+it("replays offline edits after a remount without sending freshly generated choices as a Mac import", async () => {
+  const { defaults } = await import("./shared");
+  const os = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  const offline = vi.fn(async () => {
+    throw new Error("offline");
+  });
+  const first = mount(threads, false, 0, "Running", offline);
+  await act(async () => {});
+  fireEvent.click(first.slot.getByTitle("Sidebar settings"));
+  expect(first.slot.getByText(/Sync unavailable/)).toBeTruthy();
+  await act(async () => {
+    fireEvent.click(first.slot.getByLabelText("Pulse activity"));
+  });
+  unmounts.pop()!();
+
+  const sync = vi.fn(async (_input: unknown) => ({
+    icons: { alpha: { value: "Wallet", manual: true } },
+    colors: { alpha: { value: "Teal", manual: true } },
+    settings: { ...defaults, pulse: false },
+  }));
+  const next = mount(threads, false, 0, "Running", sync);
+  os.mockRestore();
+  await act(async () => {});
+  expect(sync.mock.calls[0][0]).toMatchObject({
+    seed: null,
+    changes: { settings: { pulse: false }, icons: {}, colors: {} },
+  });
+  expect(next.recent.getAllByTitle("Alpha")[0].dataset.icon).toBe("Wallet");
+  await next.slot.behavior.setRealtimeConnectionState("reconnecting");
+  await next.slot.behavior.setRealtimeConnectionState("connected");
+  expect(sync.mock.calls.at(-1)?.[0]).toMatchObject({ seed: null, changes: { settings: {} } });
 });
