@@ -186,7 +186,7 @@ export function Row({
       {nested && <Branches branches={branches} />}
       <ContextMenu thread={thread} onOpenChange={menuChanged}>
         <div
-          className={`group/row relative flex min-h-[30px] min-w-0 flex-1 items-center gap-1 rounded-md px-1.5 ${current ? "bg-foreground/[0.065]" : "hover:bg-foreground/[0.045]"}`}
+          className={`group/row relative flex min-h-[30px] min-w-0 flex-1 items-center gap-1 rounded-md pr-1.5 ${project !== undefined ? "pl-[9px]" : "pl-1.5"} ${current ? "bg-foreground/[0.065]" : "hover:bg-foreground/[0.045]"}`}
         >
           {current && (
             <span
