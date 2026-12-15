@@ -247,7 +247,7 @@ export function Row({
             onClick={(event) => {
               if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onNavigate();
             }}
-            className="relative flex min-h-[30px] min-w-0 flex-1 items-center gap-1.5 rounded text-inherit no-underline"
+            className={`relative flex min-h-[30px] min-w-0 flex-1 items-center gap-1.5 rounded text-inherit no-underline ${project !== undefined ? "ml-1" : ""}`}
           >
             <span className={`flex-1 truncate ${thread.isUnread || current ? "font-medium" : ""}`}>
               {title}
