@@ -23,10 +23,13 @@ function branchPath(lastLevel: boolean, continues: boolean) {
   return stem + " Q8.5 15 15 15 H17";
 }
 
-function Branches({ branches }: { branches: boolean[] }) {
-  // Match the title inset of top-level project threads.
+function Branches({ branches, recent = false }: { branches: boolean[]; recent?: boolean }) {
+  // Recent titles start 8px farther right because of the project badge.
   return (
-    <span aria-hidden className="flex shrink-0 self-stretch pl-5 text-foreground opacity-[0.16]">
+    <span
+      aria-hidden
+      className={`flex shrink-0 self-stretch text-foreground opacity-[0.16] ${recent ? "pl-7" : "pl-5"}`}
+    >
       {branches.map((continues, i) => (
         <span key={i} className="relative w-[18px]">
           <svg
@@ -182,7 +185,8 @@ export function Row({
     }
   }
   const nested = branches && branches.length > 0;
-  const titleInset = project !== undefined ? "pl-[9px]" : nested ? "pl-1.5" : "pl-[26px]";
+  const showBadge = project !== undefined && !nested;
+  const titleInset = showBadge ? "pl-[9px]" : nested ? "pl-1.5" : "pl-[26px]";
   const hasStatus =
     status.flags.length > 0 || !!status.resolved.rowStatus || status.resolved.indicator !== "none";
   const showStar = compact || (thread.isPinned && !hasStatus);
@@ -214,7 +218,7 @@ export function Row({
   );
   return (
     <div className="flex items-center">
-      {nested && <Branches branches={branches} />}
+      {nested && <Branches branches={branches} recent={project !== undefined} />}
       <ContextMenu thread={thread} onOpenChange={menuChanged}>
         <div
           className={`group/row relative flex min-h-[30px] min-w-0 flex-1 items-center gap-1 rounded-md pr-1.5 ${titleInset} ${current ? "bg-foreground/[0.065]" : "hover:bg-foreground/[0.045]"}`}
@@ -225,7 +229,7 @@ export function Row({
               className={`absolute inset-y-1 left-0 w-[3px] rounded-full ${backgrounds[appearance.color]}`}
             />
           )}
-          {project !== undefined && <Badge name={project} appearance={appearance} />}
+          {showBadge && <Badge name={project} appearance={appearance} />}
           <a
             {...splitProps}
             href={thread.href}
@@ -247,7 +251,7 @@ export function Row({
             onClick={(event) => {
               if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onNavigate();
             }}
-            className={`relative flex min-h-[30px] min-w-0 flex-1 items-center gap-1.5 rounded text-inherit no-underline ${project !== undefined ? "ml-1" : ""}`}
+            className={`relative flex min-h-[30px] min-w-0 flex-1 items-center gap-1.5 rounded text-inherit no-underline ${showBadge ? "ml-1" : ""}`}
           >
             <span className={`flex-1 truncate ${thread.isUnread || current ? "font-medium" : ""}`}>
               {title}

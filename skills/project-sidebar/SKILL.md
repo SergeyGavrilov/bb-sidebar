@@ -7,6 +7,11 @@ Select Project Sidebar in Settings → Appearance or run
 `bb settings ui set sidebar.threadListProvider sidebar/projects` when the user asks to enable it.
 To return to bb's bundled list, select Thread list or set the value to `thread-list/thread-list`.
 
+Recent counts only top-level threads toward the selected limit, ordered by
+their own activity. Below each, it shows up to two most recently active direct
+children from the same project. Project trees keep all children. Focus and
+filters list all matching threads, including older children.
+
 The controls beside Recent filter all visible, unarchived threads. Blue shows working
 threads, orange shows requests for input or approval, green shows unread
 threads, and the star shows bb pins. Click the selected
@@ -27,7 +32,7 @@ ordering are independent of bb thread pins.
 
 Enable Group by worktree in Recent settings to group two or more siblings
 sharing a git worktree inside each project. This is off by default. Recent
-stays flat. Children in the parent worktree stay under their parent. Click
+does not group by worktree. Children in the parent worktree stay under their parent. Click
 a branch header to collapse the group. Counts and activity remain visible.
 Hover or tab into a branch header and click + to open the new thread composer
 in that worktree, even when collapsed. Compact clients always show the button.

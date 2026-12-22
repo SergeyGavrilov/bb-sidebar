@@ -265,13 +265,60 @@ it("handles clock skew, elapsed time boundaries and malformed preferences", () =
   });
 });
 
+it("limits Recent to top-level threads with the two most recently active direct children each", () => {
+  localStorage.setItem("sidebar:preferences:v1", JSON.stringify({ limit: 3 }));
+  const { recent, slot, onNavigate } = mount(
+    [
+      thread("A", { updatedAt: 10 }),
+      thread("B", { updatedAt: 20 }),
+      thread("C", { updatedAt: 5 }),
+      thread("Older", { updatedAt: 3 }),
+      thread("Older child", { parentThreadId: "Older", updatedAt: 100 }),
+      thread("Missing parent", { parentThreadId: "Missing", updatedAt: 105 }),
+      thread("Wrong project", { projectId: "beta", parentThreadId: "A", updatedAt: 110 }),
+      thread("Hidden child", { isHidden: true, parentThreadId: "A", updatedAt: 108 }),
+      thread("Archived child", { isArchived: true, parentThreadId: "A", updatedAt: 109 }),
+      thread("Grandchild", { parentThreadId: "A1", updatedAt: 104 }),
+      thread("A3", { parentThreadId: "A", updatedAt: 21, hasPendingInteraction: true }),
+      thread("A2", { parentThreadId: "A", updatedAt: 30 }),
+      thread("A1", { parentThreadId: "A", updatedAt: 25, latestAttentionAt: 40 }),
+      thread("B2", { parentThreadId: "B", updatedAt: 2 }),
+      thread("B1", { parentThreadId: "B", updatedAt: 4 }),
+    ],
+    false,
+    0,
+    "A1",
+  );
+  const names = () => recent.getAllByRole("link").map((a) => a.dataset.sidebarThreadId);
+  expect(names()).toEqual(["B", "B1", "B2", "A", "A1", "A2", "C"]);
+  expect(recent.getAllByTitle("Alpha")).toHaveLength(3);
+  const child = recent.getByText("A1").closest("a")!;
+  expect(child.getAttribute("aria-current")).toBe("page");
+  expect(child.querySelector("time")).toBeTruthy();
+  expect(
+    slot.container.querySelectorAll(
+      '[data-sidebar-thread-id="A1"][data-sidebar-thread-shortcut-target]',
+    ),
+  ).toHaveLength(1);
+  fireEvent.click(child);
+  expect(onNavigate).toHaveBeenCalledOnce();
+  const project = within(slot.getByRole("region", { name: "Alpha" }));
+  fireEvent.click(project.getByText(/Show \d+ more/));
+  expect(project.getByText("A3")).toBeTruthy();
+  fireEvent.click(recent.getByRole("button", { name: "Waiting for input (1)" }));
+  expect(names()).toEqual(["A3"]);
+  fireEvent.click(recent.getByRole("button", { name: "Waiting for input (1)" }));
+  fireEvent.click(slot.getByTitle("Focus"));
+  expect(names()).toEqual(["A3"]);
+});
+
 it("filters Recent across the full list and keeps just one shortcut per visible thread", () => {
   const { slot, recent } = mount();
   expect(recent.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
     "#Running",
+    "#Child",
     "#Favorite",
     "#Reply",
-    "#Child",
   ]);
   for (const [filter, name] of [
     ["Working", "Running"],
@@ -356,7 +403,7 @@ it("edits icon and background independently in both lists, persists and supports
   fireEvent.click(panel.getByTitle("Indigo"));
   expect(badge().color).toBe("Indigo");
   expect(badge().icon).toBe("Rocket");
-  expect(slot.container.querySelectorAll('[data-icon="Rocket"][data-color="Indigo"]')).toHaveLength(6);
+  expect(slot.container.querySelectorAll('[data-icon="Rocket"][data-color="Indigo"]')).toHaveLength(5);
   fireEvent.keyDown(slot.getByRole("dialog"), { key: "Escape" });
   expect(slot.queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(slot.getByLabelText("Customize Alpha"));
@@ -418,7 +465,7 @@ it("focus shows important threads across all projects plus the active project, w
   expect(slot.queryByText("beta")).toBeNull();
   expect(slot.queryByText("Idle")).toBeNull();
   fireEvent.click(slot.getByTitle("Focus"));
-  expect(recent.getAllByRole("link")).toHaveLength(3);
+  expect(recent.getAllByRole("link")).toHaveLength(4);
   expect(slot.getByText("Idle")).toBeTruthy();
 });
 
@@ -756,9 +803,13 @@ it("opts into worktree groups in project trees only, preserving order and child 
   expect(project.getByLabelText("Worktree feat/sidebar").textContent).toContain("4");
   expect(titles()).toEqual(["First", "Child 1", "Child 2", "Second", "Plain"]);
   expect(recent.queryByLabelText("Worktree feat/sidebar")).toBeNull();
-  expect(recent.getAllByRole("link").map((a) => a.dataset.sidebarThreadId)).toEqual(
-    rows.map((t) => t.id),
-  );
+  expect(recent.getAllByRole("link").map((a) => a.dataset.sidebarThreadId)).toEqual([
+    "First",
+    "Child 1",
+    "Child 2",
+    "Plain",
+    "Second",
+  ]);
   fireEvent.click(toggle);
   expect(titles()).toEqual(original);
 });

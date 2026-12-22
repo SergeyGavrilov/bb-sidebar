@@ -39,6 +39,32 @@ export interface TreeRow {
   branches: boolean[];
 }
 
+export type RecentRow = { thread: Thread; branches?: boolean[] };
+
+// Keep the activity order (including the hover freeze) at both levels.
+// A child's activity never promotes its parent or uses a Recent slot.
+export function recentRows(sorted: readonly Thread[], limit: number): RecentRow[] {
+  const parents = new Map<string, { thread: Thread; children: Thread[] }>();
+  for (const thread of sorted) {
+    if (thread.parentThreadId) continue;
+    parents.set(thread.id, { thread, children: [] });
+    if (parents.size === limit) break;
+  }
+  for (const thread of sorted) {
+    if (!thread.parentThreadId) continue;
+    const parent = parents.get(thread.parentThreadId);
+    if (parent && parent.thread.projectId === thread.projectId && parent.children.length < 2) {
+      parent.children.push(thread);
+    }
+  }
+  const rows: RecentRow[] = [];
+  for (const { thread, children } of parents.values()) {
+    rows.push({ thread });
+    children.forEach((child, i) => rows.push({ thread: child, branches: [i < children.length - 1] }));
+  }
+  return rows;
+}
+
 function worktreeId(t: Thread) {
   const env = t.environment;
   return env?.isWorktree ? env.id : null;

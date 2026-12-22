@@ -14,7 +14,15 @@ import { newThreadAction, Row, WorktreeHeader } from "./row";
 import { ProjectStatus, PulseEnabled, WorkingDot } from "./status";
 import { usePreferences } from "./sync";
 import { ProjectMenu } from "./project-menu";
-import { visibleRows, buildList, orderProjects, limits, type Filter } from "./model";
+import {
+  visibleRows,
+  buildList,
+  orderProjects,
+  recentRows,
+  limits,
+  type Filter,
+  type RecentRow,
+} from "./model";
 
 const chips = [
   [
@@ -122,17 +130,17 @@ function Sidebar({
     view + ":" + (filter ?? "all") + (prefs.groupByWorktree ? ":worktrees" : ""),
     status === "ready" || list.sorted.length > 0,
   );
-  const recent = !prefs.recentOpen
-    ? []
-    : filter
-      ? list[filter]
-      : prefs.focus
-        ? list.important
-        : list.sorted.slice(0, prefs.limit);
+  const recent = useMemo<RecentRow[]>(() => {
+    if (!prefs.recentOpen) return [];
+    // Filters and Focus must still expose every matching thread.
+    if (filter || prefs.focus)
+      return (filter ? list[filter] : list.important).map((thread) => ({ thread }));
+    return recentRows(list.sorted, prefs.limit);
+  }, [list, filter, prefs.recentOpen, prefs.focus, prefs.limit]);
   const visibleChips = chips.filter(
     ([key]) => list[key].length || (key === filter && key !== "waiting"),
   );
-  const recentIds = new Set(recent.map((t) => t.id));
+  const recentIds = new Set(recent.map(({ thread }) => thread.id));
   const common = { now, onNavigate, onError: setError, compact: isCompactViewport };
   const collapsed = new Set(prefs.collapsed);
   const { collapsedWorktrees, manual, toggleWorktree } = useWorktreeCollapse(
@@ -343,11 +351,12 @@ function Sidebar({
             {filter || prefs.focus ? "No matching threads." : "No recent threads."}
           </p>
         )}
-        {recent.map((thread) => (
+        {recent.map(({ thread, branches }) => (
           <Row
             key={thread.id}
             {...common}
             thread={thread}
+            branches={branches}
             project={list.projectById.get(thread.projectId)?.name ?? thread.projectId}
             appearance={appearance(thread.projectId)}
             status={list.statuses.get(thread.id)!}
