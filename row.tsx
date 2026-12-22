@@ -186,7 +186,7 @@ export function Row({
   }
   const nested = branches && branches.length > 0;
   const showBadge = project !== undefined && !nested;
-  const titleInset = showBadge ? "pl-[9px]" : nested ? "pl-1.5" : "pl-[26px]";
+  const titleInset = showBadge ? "pl-[9px]" : nested ? "ml-1 pl-3" : "pl-[26px]";
   const hasStatus =
     status.flags.length > 0 || !!status.resolved.rowStatus || status.resolved.indicator !== "none";
   const showStar = compact || (thread.isPinned && !hasStatus);
